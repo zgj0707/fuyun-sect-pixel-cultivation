@@ -1,0 +1,865 @@
+extends Node
+## 全局修仙状态与配置库（五行灵根、九大境界破境、5大本命法位与祭炼温养、四大道脉功法、炼丹房、九州灵脉、五大古阵、3槽玉简存档）
+
+signal state_changed
+
+const SAVE_PATH_FMT := "user://save_slot_%d.json"
+
+const SPIRIT_ROOTS := [
+	{
+		"id": "metal", "name": "金系天灵根", "short": "金灵根", "color": "#e0bc75",
+		"desc": "锋锐剑鸣：掌门与剑修攻击 +8%，剑道功法威力额外提升。",
+		"atk_pct": 0.08, "hp_pct": 0.0, "mana_regen_mult": 1.0, "crit_bonus": 0.02, "def_flat": 0, "speed_bonus": 0.0
+	},
+	{
+		"id": "wood", "name": "木系长生根", "short": "木灵根", "color": "#6ca393",
+		"desc": "青木长生：全宗气血上限 +10%，战后重伤弟子抢救率 +15%。",
+		"atk_pct": 0.0, "hp_pct": 0.10, "mana_regen_mult": 1.0, "crit_bonus": 0.0, "def_flat": 0, "speed_bonus": 0.0, "heal_bonus": 0.15
+	},
+	{
+		"id": "water", "name": "水系玄灵根", "short": "水灵根", "color": "#749aab",
+		"desc": "玄水灵动：战场灵力回复 +20%，大地图御风遁速 +8%。",
+		"atk_pct": 0.0, "hp_pct": 0.0, "mana_regen_mult": 1.20, "crit_bonus": 0.0, "def_flat": 0, "speed_bonus": 0.08
+	},
+	{
+		"id": "fire", "name": "火系离火根", "short": "火灵根", "color": "#c9574b",
+		"desc": "离火焚天：符箓与雷法伤害 +15%，全军暴击率 +6%。",
+		"atk_pct": 0.03, "hp_pct": 0.0, "mana_regen_mult": 1.0, "crit_bonus": 0.06, "def_flat": 0, "speed_bonus": 0.0
+	},
+	{
+		"id": "earth", "name": "土系厚土根", "short": "土灵根", "color": "#bfa989",
+		"desc": "厚土载物：掌门防御 +4，全军布阵承伤额外降低 6%。",
+		"atk_pct": 0.0, "hp_pct": 0.04, "mana_regen_mult": 1.0, "crit_bonus": 0.0, "def_flat": 4, "speed_bonus": 0.0
+	}
+]
+
+const DESTINIES := [
+	{
+		"id": "qingyun", "name": "青云剑脉 剑骨丹心", "origin": "南疆青云峰",
+		"desc": "宗门招收弟子灵石消耗 -20%，完成除魔悬赏灵石与声望额外 +20%。",
+		"recruit_discount": 0.2, "speed_bonus": 0.0, "heal_bonus": 0.0, "loot_bonus": 0.1,
+		"start_stones": 1500, "atk_bonus": 4
+	},
+	{
+		"id": "xuangui", "name": "玄龟体脉 不动如山", "origin": "北溟玄龟崖",
+		"desc": "麾下全军气血上限 +12%，玄龟护阵承伤再降 10%，擅打持久阵战。",
+		"recruit_discount": 0.0, "speed_bonus": 0.0, "heal_bonus": 0.05, "loot_bonus": 0.0,
+		"start_stones": 1350, "atk_bonus": 2
+	},
+	{
+		"id": "yaowang", "name": "药王丹脉 妙手回春", "origin": "百草灵谷",
+		"desc": "战后重伤弟子额外 15% 抢救归队，开局自带回春丹与九叶灵草。",
+		"recruit_discount": 0.0, "speed_bonus": 0.0, "heal_bonus": 0.15, "loot_bonus": 0.0,
+		"start_stones": 1400, "atk_bonus": 1
+	},
+	{
+		"id": "tianshi", "name": "天师符脉 雷火降魔", "origin": "龙虎祖庭",
+		"desc": "符箓与神通伤害 +18%，对魔道妖兽破阵效率大幅提升。",
+		"recruit_discount": 0.0, "speed_bonus": 0.0, "heal_bonus": 0.0, "loot_bonus": 0.15,
+		"start_stones": 1450, "atk_bonus": 5
+	},
+	{
+		"id": "wanbao", "name": "万宝商脉 通天灵契", "origin": "天机水陆坊",
+		"desc": "开局多带 500 灵石，战后灵材与灵石缴获 +25%。",
+		"recruit_discount": 0.1, "speed_bonus": 0.04, "heal_bonus": 0.0, "loot_bonus": 0.25,
+		"start_stones": 1950, "atk_bonus": 2
+	},
+	{
+		"id": "beiming", "name": "北冥寒脉 霜松道骨", "origin": "极北霜松岭",
+		"desc": "大地图行军遁速 +8%，战后额外抢救 12% 重伤弟子。",
+		"recruit_discount": 0.0, "speed_bonus": 0.08, "heal_bonus": 0.12, "loot_bonus": 0.05,
+		"start_stones": 1400, "atk_bonus": 3
+	}
+]
+
+const REALMS := [
+	{"id": 0, "name": "练气初期", "req_qi": 100, "hp": 0, "atk": 0, "def": 0},
+	{"id": 1, "name": "练气中期", "req_qi": 150, "hp": 60, "atk": 5, "def": 2},
+	{"id": 2, "name": "练气后期", "req_qi": 220, "hp": 130, "atk": 11, "def": 4},
+	{"id": 3, "name": "筑基初期", "req_qi": 320, "hp": 240, "atk": 19, "def": 8},
+	{"id": 4, "name": "筑基后期", "req_qi": 440, "hp": 360, "atk": 28, "def": 12},
+	{"id": 5, "name": "金丹初期", "req_qi": 600, "hp": 520, "atk": 40, "def": 17},
+	{"id": 6, "name": "金丹圆满", "req_qi": 800, "hp": 720, "atk": 54, "def": 23},
+	{"id": 7, "name": "元婴初成", "req_qi": 1100, "hp": 980, "atk": 72, "def": 30},
+	{"id": 8, "name": "化神大能", "req_qi": 9999, "hp": 1320, "atk": 96, "def": 40}
+]
+
+const UNIT_DEFS := {
+	"outer_disciple": {
+		"id": "outer_disciple", "name": "外门弟子", "tier": 1, "role": "melee", "range": 38.0,
+		"hp": 145, "atk": 18, "def": 6, "speed": 68.0, "interval": 1.0,
+		"next": ["inner_sword", "inner_tank", "inner_talisman"], "promo_cost": 18, "promo_xp": 60,
+		"desc": "宗门基石，手持制式铁剑，可向内门剑修、体修或符修晋升。"
+	},
+	"inner_sword": {
+		"id": "inner_sword", "name": "内门剑修", "tier": 2, "role": "sword", "range": 170.0,
+		"hp": 190, "atk": 32, "def": 9, "speed": 76.0, "interval": 0.92,
+		"next": ["outer_elder", "inner_elder"], "promo_cost": 36, "promo_xp": 120,
+		"desc": "御使飞剑破敌百步之外，攻速凌厉，是宗门核心输出。"
+	},
+	"inner_tank": {
+		"id": "inner_tank", "name": "内门体修", "tier": 2, "role": "tank", "range": 36.0,
+		"hp": 340, "atk": 22, "def": 18, "speed": 62.0, "interval": 1.1,
+		"next": ["outer_elder", "guardian_elder"], "promo_cost": 38, "promo_xp": 120,
+		"desc": "炼体成钢、手持玄铁重盾，稳坐前排吸收海量妖兽伤害。"
+	},
+	"inner_talisman": {
+		"id": "inner_talisman", "name": "内门符修", "tier": 2, "role": "talisman", "range": 195.0,
+		"hp": 165, "atk": 36, "def": 7, "speed": 68.0, "interval": 1.25,
+		"next": ["inner_elder"], "promo_cost": 40, "promo_xp": 120,
+		"desc": "催动烈阳火符轰击群体敌军，附带范围爆裂溅射。"
+	},
+	"outer_elder": {
+		"id": "outer_elder", "name": "外门长老", "tier": 3, "role": "sword", "range": 150.0,
+		"hp": 320, "atk": 44, "def": 16, "speed": 74.0, "interval": 0.88,
+		"next": ["guardian_elder"], "promo_cost": 75, "promo_xp": 220,
+		"desc": "统率外门精锐，剑法沉稳老练，兼顾近战格挡与御剑斩击。"
+	},
+	"inner_elder": {
+		"id": "inner_elder", "name": "内门长老", "tier": 3, "role": "talisman", "range": 210.0,
+		"hp": 290, "atk": 52, "def": 14, "speed": 70.0, "interval": 1.05,
+		"next": ["guardian_elder", "ancestor"], "promo_cost": 85, "promo_xp": 240,
+		"desc": "精通五行法术与回春丹道，能同时压制敌阵并稳定道心。"
+	},
+	"guardian_elder": {
+		"id": "guardian_elder", "name": "护法长老", "tier": 4, "role": "tank", "range": 52.0,
+		"hp": 560, "atk": 58, "def": 28, "speed": 72.0, "interval": 0.95,
+		"next": ["ancestor"], "promo_cost": 140, "promo_xp": 360,
+		"desc": "宗门护法柱石，气血如渊、罡气护体，阵前可一人敌十。"
+	},
+	"ancestor": {
+		"id": "ancestor", "name": "宗门老祖", "tier": 5, "role": "sword", "range": 220.0,
+		"hp": 880, "atk": 88, "def": 34, "speed": 78.0, "interval": 0.8,
+		"next": [], "promo_cost": 0, "promo_xp": 9999,
+		"desc": "化神期太上长老坐镇，一念万剑出鞘，震慑四方妖邪敌宗。"
+	},
+	"beast_wolf": {"id": "beast_wolf", "name": "嗜血妖狼", "tier": 1, "role": "melee", "range": 34.0, "hp": 125, "atk": 20, "def": 4, "speed": 88.0, "interval": 0.85},
+	"beast_wyrm": {"id": "beast_wyrm", "name": "黑水玄蛟", "tier": 4, "role": "boss", "range": 62.0, "hp": 1450, "atk": 54, "def": 18, "speed": 56.0, "interval": 1.3},
+	"demon": {"id": "demon", "name": "血煞魔修", "tier": 2, "role": "melee", "range": 42.0, "hp": 175, "atk": 27, "def": 8, "speed": 74.0, "interval": 0.98},
+	"enemy_sect": {"id": "enemy_sect", "name": "赤阳宗弟子", "tier": 2, "role": "sword", "range": 165.0, "hp": 185, "atk": 29, "def": 10, "speed": 70.0, "interval": 1.02}
+}
+
+# 四大道脉 8 门核心功法
+const SPELL_DEFS := [
+	{"id": "sword_art", "name": "御剑真诀", "path": "剑道", "max_lv": 3, "icon": "sword", "desc": "每重提高剑修与掌门飞剑攻击力 +12%。"},
+	{"id": "arrow_rain", "name": "万剑剑意", "path": "剑道", "max_lv": 3, "icon": "jade_sword", "desc": "强化神通【万剑齐发】威力 +22%，并缩短灵力聚气间隔。"},
+	{"id": "body_forge", "name": "淬体金身", "path": "体道", "max_lv": 3, "icon": "heart", "desc": "每重提高全宗参战弟子 6% 气血上限，掌门额外 +70 气血。"},
+	{"id": "iron_armor", "name": "玄甲护脉", "path": "体道", "max_lv": 3, "icon": "shield", "desc": "每重提升全宗弟子防御 +3，体修格挡承伤大幅降低。"},
+	{"id": "talisman_art", "name": "离火天符", "path": "符道", "max_lv": 3, "icon": "talisman", "desc": "每重提高符修与雷火法术伤害 +15%，范围扩大 10%。"},
+	{"id": "five_elements", "name": "五行天雷", "path": "符道", "max_lv": 3, "icon": "array", "desc": "强化神通【五行天雷】威力 +25%，并附加破甲震慑。"},
+	{"id": "turtle_array", "name": "玄龟古阵", "path": "阵道", "max_lv": 3, "icon": "shield", "desc": "开启古阵与【玄龟固阵】时全军所受伤害额外降低 10%。"},
+	{"id": "vein_master", "name": "灵脉聚气", "path": "阵道", "max_lv": 3, "icon": "vein", "desc": "战场灵力自然回复 +18%，大地图行军遁速 +10%，战后修为 +15%。"}
+]
+
+# 5 大本命法位 (weapon / array / robe / pet / talisman) + 丹药 + 灵材
+const ITEM_DEFS := {
+	"iron_sword": {"id": "iron_sword", "name": "青锋法剑", "slot": "weapon", "cat": "artifact", "rarity": "法宝", "icon": "sword", "atk": 12, "def": 0, "hp": 0, "price": 180, "desc": "下品法器，剑身镌刻聚灵纹，掌门攻击 +12。"},
+	"jade_sword": {"id": "jade_sword", "name": "碧霄灵剑", "slot": "weapon", "cat": "artifact", "rarity": "灵宝", "icon": "jade_sword", "atk": 26, "def": 2, "hp": 25, "price": 460, "desc": "中品灵器，御剑如虹，掌门攻击 +26、气血 +25。"},
+	"iron_shield": {"id": "iron_shield", "name": "玄龟阵盾", "slot": "array", "cat": "artifact", "rarity": "法宝", "icon": "shield", "atk": 0, "def": 10, "hp": 65, "price": 200, "desc": "护阵盾宝，可抵御妖兽扑杀，防御 +10、气血 +65。"},
+	"array_plate": {"id": "array_plate", "name": "八卦阵盘", "slot": "array", "cat": "artifact", "rarity": "灵宝", "icon": "array", "atk": 8, "def": 9, "hp": 55, "price": 340, "desc": "布阵核心法宝，稳固全军阵纹，攻 +8 防 +9 血 +55。"},
+	"cloud_robe": {"id": "cloud_robe", "name": "浮云道袍", "slot": "robe", "cat": "artifact", "rarity": "法宝", "icon": "robe", "atk": 0, "def": 8, "hp": 80, "price": 220, "desc": "青玉蚕丝织就的宗门法袍，防御 +8、气血 +80。"},
+	"wind_robe": {"id": "wind_robe", "name": "御风仙衣", "slot": "robe", "cat": "artifact", "rarity": "灵宝", "icon": "robe", "atk": 4, "def": 13, "hp": 120, "price": 420, "desc": "轻若流云的仙家法衣，攻 +4 防 +13 血 +120。"},
+	"spirit_pet": {"id": "spirit_pet", "name": "青鸾灵雏", "slot": "pet", "cat": "artifact", "rarity": "灵宝", "icon": "heart", "atk": 10, "def": 3, "hp": 55, "price": 420, "desc": "护道灵兽，随掌门征战四方，攻击 +10、气血 +55。"},
+	"fire_talisman": {"id": "fire_talisman", "name": "烈阳镇魂符", "slot": "talisman", "cat": "artifact", "rarity": "灵宝", "icon": "talisman", "atk": 16, "def": 3, "hp": 20, "price": 280, "desc": "蕴含离火真元的本命符宝，神通威力与暴击显著提升。"},
+	"heal_pill": {"id": "heal_pill", "name": "回春养脉丹", "slot": "consumable", "cat": "pill", "rarity": "丹药", "icon": "pill", "atk": 0, "def": 0, "hp": 0, "price": 45, "desc": "治愈至多 3 名重伤弟子，并稳固宗门道心 +6。"},
+	"calm_pill": {"id": "calm_pill", "name": "清心宁神丹", "slot": "consumable", "cat": "pill", "rarity": "丹药", "icon": "pill", "atk": 0, "def": 0, "hp": 0, "price": 60, "desc": "驱散心魔杂念，宗门道心大幅提升 +18。"},
+	"qi_pill": {"id": "qi_pill", "name": "聚气破境丹", "slot": "consumable", "cat": "pill", "rarity": "丹药", "icon": "lotus", "atk": 0, "def": 0, "hp": 0, "price": 110, "desc": "服用立增 90 点修为灵气，助掌门早日破境。"},
+	"spirit_herb": {"id": "spirit_herb", "name": "九叶灵草", "slot": "material", "cat": "material", "rarity": "灵材", "icon": "herb", "atk": 0, "def": 0, "hp": 0, "price": 28, "desc": "山野灵脉孕育的仙草，炼制回春丹与温养法宝必备。"},
+	"wolf_fang": {"id": "wolf_fang", "name": "妖狼利齿", "slot": "material", "cat": "material", "rarity": "灵材", "icon": "sword", "atk": 0, "def": 0, "hp": 0, "price": 32, "desc": "黑风妖狼精魄所凝，可用于祭炼法宝或炼制清心丹。"},
+	"blood_core": {"id": "blood_core", "name": "凝煞丹核", "slot": "material", "cat": "material", "rarity": "灵材", "icon": "talisman", "atk": 0, "def": 0, "hp": 0, "price": 75, "desc": "魔修或妖兽首领内丹，炼制聚气破境丹与高阶祭炼之宝。"}
+}
+
+const ALCHEMY_RECIPES := [
+	{"id": "heal_pill", "name": "回春养脉丹", "mat_id": "spirit_herb", "mat_cnt": 1, "stone_cost": 25, "desc": "治愈伤员 3 名，道心 +6"},
+	{"id": "calm_pill", "name": "清心宁神丹", "mat_id": "wolf_fang", "mat_cnt": 1, "stone_cost": 35, "desc": "驱散心魔，道心 +18"},
+	{"id": "qi_pill", "name": "聚气破境丹", "mat_id": "blood_core", "mat_cnt": 1, "stone_cost": 60, "desc": "修为灵气 +90，加速破境"}
+]
+
+const ARRAY_DEFS := {
+	"xuangui": {"id": "xuangui", "name": "玄龟守元阵", "short": "玄龟阵", "desc": "全军承伤 -18%，体修前排结壁护道"},
+	"qinglian": {"id": "qinglian", "name": "青莲剑阵", "short": "青莲阵", "desc": "剑修与掌门攻速 +15%，攻击 +8%"},
+	"bagua": {"id": "bagua", "name": "八卦两仪阵", "short": "八卦阵", "desc": "远程剑修符修伤害 +12%，射程 +18"},
+	"wuxing": {"id": "wuxing", "name": "五行散灵阵", "short": "五行阵", "desc": "分散站位，范围妖术伤害 -30%"},
+	"pojun": {"id": "pojun", "name": "破军锥锋阵", "short": "破军阵", "desc": "全军破甲 +15%，暴击率 +12%"}
+}
+
+var player_name: String = "清虚道长"
+var player_title: String = "浮云宗 少宗主"
+var player_gender: String = "male"
+
+var spirit_root: Dictionary = SPIRIT_ROOTS[0]
+var destiny: Dictionary = DESTINIES[0]
+
+var spirit_stones: int = 1500
+var dao_heart: int = 76
+var reputation: int = 5
+var realm_idx: int = 0
+var cultivation_qi: int = 40
+var skill_points: int = 2
+var day_minutes: int = 6 * 60 + 30
+var day_count: int = 15
+var month_count: int = 3
+var year_count: int = 618
+
+var chronicle: Array[String] = []
+var spell_levels: Dictionary = {}
+
+# 5 大本命法位
+var equipped := {
+	"weapon": "iron_sword",
+	"array": "",
+	"robe": "cloud_robe",
+	"pet": "",
+	"talisman": ""
+}
+var artifact_refine := {
+	"weapon": 0,
+	"array": 0,
+	"robe": 0,
+	"pet": 0,
+	"talisman": 0
+}
+var inventory: Array[Dictionary] = []
+var squads: Array[Dictionary] = [] # [{unit_id, count, wounded, xp}]
+
+var world_pos := Vector2(560, 420)
+var world_target := Vector2(560, 420)
+var world_paused: bool = true
+var world_speed: float = 1.0
+var camping_minutes: float = 0.0
+var world_wave: int = 1
+
+var settlements: Array[Dictionary] = []
+var world_enemies: Array[Dictionary] = []
+var bounties: Array[Dictionary] = []
+var rumors: Array[String] = []
+var controlled_veins: Dictionary = {} # vein_id -> {claimed: bool, stored_stones: int, stored_qi: int}
+
+var formation_presets := {
+	"auto_reuse": false,
+	"slot1": {},
+	"slot2": {},
+	"last": {}
+}
+
+var quests := {
+	"recruit_10": true,
+	"craft_pill": false,
+	"first_win": false,
+	"breakthrough": false,
+	"finish_bounty": false
+}
+
+func _ready() -> void:
+	new_game_defaults()
+
+func new_game_defaults() -> void:
+	spirit_stones = int(destiny.get("start_stones", 1500))
+	dao_heart = 76
+	reputation = 5
+	realm_idx = 0
+	cultivation_qi = 45
+	skill_points = 2
+	day_minutes = 6 * 60 + 30
+	day_count = 15
+	month_count = 3
+	year_count = 618
+	camping_minutes = 0.0
+	world_wave = 1
+
+	spell_levels.clear()
+	for s in SPELL_DEFS:
+		spell_levels[s.id] = 0
+	spell_levels["sword_art"] = 1
+
+	equipped = {
+		"weapon": "iron_sword",
+		"array": "",
+		"robe": "cloud_robe",
+		"pet": "",
+		"talisman": ""
+	}
+	artifact_refine = {"weapon": 0, "array": 0, "robe": 0, "pet": 0, "talisman": 0}
+	inventory = [
+		{"item_id": "heal_pill", "count": 3},
+		{"item_id": "calm_pill", "count": 1},
+		{"item_id": "spirit_herb", "count": 3},
+		{"item_id": "wolf_fang", "count": 2}
+	]
+	if destiny.id == "yaowang":
+		inventory[0].count += 2
+		inventory[2].count += 2
+
+	squads = [
+		{"unit_id": "outer_disciple", "count": 6, "wounded": 0, "xp": 0},
+		{"unit_id": "inner_sword", "count": 3, "wounded": 0, "xp": 30},
+		{"unit_id": "inner_tank", "count": 2, "wounded": 0, "xp": 20}
+	]
+	quests = {"recruit_10": true, "craft_pill": false, "first_win": false, "breakthrough": false, "finish_bounty": false}
+	controlled_veins = {"luoxia_vein": {"claimed": false, "stored_stones": 0, "stored_qi": 0}}
+	chronicle = ["[启程] 身怀%s踏出%s，立志重兴浮云宗山门。" % [spirit_root.name, destiny.origin]]
+
+	_init_world()
+	state_changed.emit()
+
+func _init_world() -> void:
+	world_pos = Vector2(560, 420)
+	world_target = world_pos
+	world_paused = true
+	settlements = [
+		{"id": "fuyun", "name": "浮云山门", "type": "sect", "pos": Vector2(560, 420), "desc": "浮云宗祖庭道场，内设收徒堂、炼丹房与护山灵泉。"},
+		{"id": "qingyun_market", "name": "青云坊市", "type": "market", "pos": Vector2(960, 260), "desc": "散修云集的山麓坊市，珍宝阁与除魔悬赏榜人声鼎沸。"},
+		{"id": "luoxia_vein", "name": "落霞灵脉", "type": "vein", "pos": Vector2(360, 520), "desc": "九州灵气交汇的上古泉眼，清剿附近妖邪后可设阵聚灵。"},
+		{"id": "shuanghua", "name": "霜华仙城", "type": "city", "pos": Vector2(1380, 560), "desc": "北境修仙重镇，高阶灵宝与除魔重赏聚集之所。"}
+	]
+	bounties = [
+		{"id": "b1", "title": "清剿黑风岭妖狼", "target_id": "e1", "reward": 180, "rep": 4, "accepted": false, "done": false},
+		{"id": "b2", "title": "驱逐血煞门劫修", "target_id": "e2", "reward": 260, "rep": 6, "accepted": false, "done": false},
+		{"id": "b3", "title": "讨伐寒潭黑水玄蛟", "target_id": "e4", "reward": 480, "rep": 10, "accepted": false, "done": false}
+	]
+	rumors = [
+		"青云坊市茶客：近来黑风岭妖狼盘踞落霞灵脉外围，清剿后便可设下护脉符阵。",
+		"赤阳宗外门频频越界巡山，似乎在抢夺上古八卦阵盘遗迹。",
+		"寒潭深处黑水玄蛟现世，若有玄龟守元阵护持，未尝不可一战。"
+	]
+	spawn_world_enemies()
+
+func spawn_world_enemies() -> void:
+	var wscale := 1.0 + float(world_wave - 1) * 0.18
+	var extra := mini(4, world_wave - 1)
+	world_enemies = [
+		{
+			"id": "e1", "name": "黑风岭妖狼群", "faction": "妖兽", "role_key": "beast_wolf",
+			"pos": Vector2(740, 490), "origin": Vector2(740, 490), "wave_scale": wscale,
+			"formation_hint": "群狼散扑之势，列稳玄龟守元阵迎击即可逐个击破。",
+			"squads": [{"unit_id": "beast_wolf", "count": 7 + extra}], "reward_stones": int(160 * wscale),
+			"loot_pool": ["wolf_fang", "spirit_herb"]
+		},
+		{
+			"id": "e2", "name": "血煞门劫修小队", "faction": "魔道", "role_key": "demon",
+			"pos": Vector2(1060, 430), "origin": Vector2(1060, 430), "wave_scale": wscale,
+			"formation_hint": "魔道散修嗜杀猛冲，善绕后偷袭符修，建议切结阵固守稳守两翼。",
+			"squads": [{"unit_id": "demon", "count": 6 + extra}, {"unit_id": "beast_wolf", "count": 3}], "reward_stones": int(240 * wscale),
+			"loot_pool": ["blood_core", "fire_talisman"]
+		},
+		{
+			"id": "e3", "name": "赤阳宗巡山队", "faction": "敌宗", "role_key": "enemy_sect",
+			"pos": Vector2(1220, 220), "origin": Vector2(1220, 220), "wave_scale": wscale,
+			"formation_hint": "赤阳宗体修顶前、剑修居中齐射，宜以破军阵切后排再催动万剑齐发。",
+			"squads": [{"unit_id": "enemy_sect", "count": 7 + extra}, {"unit_id": "inner_tank", "count": 2}], "reward_stones": int(310 * wscale),
+			"loot_pool": ["iron_sword", "spirit_herb"]
+		},
+		{
+			"id": "e4", "name": "寒潭黑水玄蛟", "faction": "妖兽首领", "role_key": "beast_wyrm",
+			"pos": Vector2(760, 190), "origin": Vector2(760, 190), "wave_scale": wscale,
+			"formation_hint": "化形妖兽统领狼群，注意其红圈蓄力黑水翻江，及时施放玄龟固阵。",
+			"squads": [{"unit_id": "beast_wyrm", "count": 1}, {"unit_id": "beast_wolf", "count": 6 + extra}], "reward_stones": int(520 * wscale),
+			"loot_pool": ["blood_core", "array_plate", "wind_robe"]
+		}
+	]
+
+func get_realm_info() -> Dictionary:
+	return REALMS[clampi(realm_idx, 0, REALMS.size() - 1)]
+
+func can_breakthrough() -> bool:
+	if realm_idx >= REALMS.size() - 1:
+		return false
+	var r := get_realm_info()
+	return cultivation_qi >= int(r.req_qi)
+
+func attempt_breakthrough() -> String:
+	if realm_idx >= REALMS.size() - 1:
+		return "已证道化神，位列九州绝巅！"
+	var r := get_realm_info()
+	var req: int = int(r.req_qi)
+	if cultivation_qi < req:
+		return "修为灵气不足（需 %d，当前 %d）" % [req, cultivation_qi]
+	cultivation_qi -= req
+	realm_idx += 1
+	skill_points += 2
+	dao_heart = mini(100, dao_heart + 10)
+	quests.breakthrough = true
+	var nr := get_realm_info()
+	chronicle.append("[破境] 引天地灵气入体，成功突破至【%s】，获悟道点 +2！" % nr.name)
+	state_changed.emit()
+	return "轰然破境！成功踏入【%s】，悟道点 +2，道心 +10！" % nr.name
+
+func get_dao_heart_buff() -> Dictionary:
+	if dao_heart >= 80:
+		return {"label": "道心通明", "color": Color("#76d4b3"), "mana_mult": 1.25, "crit_bonus": 0.10, "stat_mult": 1.05}
+	elif dao_heart >= 35:
+		return {"label": "澄明无碍", "color": Color("#e4be73"), "mana_mult": 1.0, "crit_bonus": 0.0, "stat_mult": 1.0}
+	return {"label": "心魔滋生", "color": Color("#f06e62"), "mana_mult": 0.8, "crit_bonus": 0.0, "stat_mult": 0.88}
+
+func get_leader_combat_stats() -> Dictionary:
+	var r := get_realm_info()
+	var dh := get_dao_heart_buff()
+	var atk_f: float = 38.0 + float(destiny.get("atk_bonus", 0)) + float(r.atk) + float(spell_levels.get("sword_art", 0)) * 7.0
+	var def_v: int = 12 + int(r.def) + int(spirit_root.get("def_flat", 0)) + int(spell_levels.get("iron_armor", 0)) * 3
+	var hp_f: float = 420.0 + float(r.hp) + float(spell_levels.get("body_forge", 0)) * 70.0
+	for slot in equipped:
+		var iid: String = equipped[slot]
+		if iid != "" and ITEM_DEFS.has(iid):
+			var d: Dictionary = ITEM_DEFS[iid]
+			var ref_lv: int = int(artifact_refine.get(slot, 0))
+			var ref_mult := 1.0 + float(ref_lv) * 0.25
+			atk_f += float(d.atk) * ref_mult
+			def_v += int(round(float(d.def) * ref_mult))
+			hp_f += float(d.hp) * ref_mult
+	atk_f *= (1.0 + float(spirit_root.get("atk_pct", 0.0))) * float(dh.stat_mult)
+	hp_f *= (1.0 + float(spirit_root.get("hp_pct", 0.0)))
+	def_v = int(round(float(def_v) * float(dh.stat_mult)))
+	return {"atk": int(round(atk_f)), "def": def_v, "hp": int(round(hp_f))}
+
+func refine_equipped_slot(slot: String) -> String:
+	var iid: String = equipped.get(slot, "")
+	if iid == "" or not ITEM_DEFS.has(iid):
+		return "该法位尚未祭炼法宝"
+	var cur_lv: int = int(artifact_refine.get(slot, 0))
+	if cur_lv >= 5:
+		return "【%s】已温养至五重圆满！" % ITEM_DEFS[iid].name
+	var stone_cost := 60 + cur_lv * 55
+	var mat_id := "wolf_fang" if cur_lv < 2 else "blood_core"
+	var mat_name: String = ITEM_DEFS[mat_id].name
+	if spirit_stones < stone_cost:
+		return "灵石不足（需 %d 灵石）" % stone_cost
+	if not remove_item(mat_id, 1):
+		return "灵材不足（需 %s ×1）" % mat_name
+	spirit_stones -= stone_cost
+	artifact_refine[slot] = cur_lv + 1
+	chronicle.append("[祭炼] 温养【%s】至 +%d 重。" % [ITEM_DEFS[iid].name, cur_lv + 1])
+	state_changed.emit()
+	return "温养成功！【%s】晋升至 +%d 重！" % [ITEM_DEFS[iid].name, cur_lv + 1]
+
+func craft_alchemy(recipe_id: String) -> String:
+	for rec in ALCHEMY_RECIPES:
+		if rec.id == recipe_id:
+			var cost: int = int(rec.stone_cost)
+			var mid: String = str(rec.mat_id)
+			var mcnt: int = int(rec.mat_cnt)
+			if spirit_stones < cost:
+				return "灵石不足（需 %d 灵石）" % cost
+			if not remove_item(mid, mcnt):
+				return "灵材不足（需 %s ×%d）" % [ITEM_DEFS[mid].name, mcnt]
+			spirit_stones -= cost
+			add_item(recipe_id, 1)
+			quests.craft_pill = true
+			chronicle.append("[炼丹] 开炉炼成【%s】。" % rec.name)
+			state_changed.emit()
+			return "丹炉火起，成功炼成【%s】！" % rec.name
+	return "未知丹方"
+
+func is_vein_clear() -> bool:
+	for e in world_enemies:
+		if e.id == "e1":
+			return false
+	return true
+
+func claim_vein(vein_id: String) -> String:
+	if not is_vein_clear():
+		return "落霞灵脉尚有黑风岭妖狼盘踞，清剿后方可设阵聚灵！"
+	var v: Dictionary = controlled_veins.get(vein_id, {"claimed": false, "stored_stones": 0, "stored_qi": 0})
+	if not bool(v.get("claimed", false)):
+		if spirit_stones < 80:
+			return "设下护脉符阵需 80 灵石！"
+		spirit_stones -= 80
+		v["claimed"] = true
+		v["stored_stones"] = 90
+		v["stored_qi"] = 35
+		controlled_veins[vein_id] = v
+		chronicle.append("[灵脉] 于落霞灵脉布下护脉符阵，每日自动聚灵产出灵石与修为。")
+		state_changed.emit()
+		return "护脉符阵落成！已初步汲取灵石 +90、修为 +35！"
+	var gs := int(v.get("stored_stones", 0))
+	var gq := int(v.get("stored_qi", 0))
+	if gs <= 0 and gq <= 0:
+		return "灵脉正在缓慢聚灵中，请改日再来收取。"
+	spirit_stones += gs
+	cultivation_qi += gq
+	v["stored_stones"] = 0
+	v["stored_qi"] = 0
+	controlled_veins[vein_id] = v
+	state_changed.emit()
+	return "收取落霞灵脉产出：灵石 +%d，修为灵气 +%d！" % [gs, gq]
+
+func estimate_player_power() -> int:
+	var ls := get_leader_combat_stats()
+	var pwr: float = float(ls.hp) * 0.35 + float(ls.atk) * 6.0 + float(ls.def) * 4.0
+	for sq in squads:
+		var cnt: int = int(sq.count)
+		if cnt <= 0:
+			continue
+		var d: Dictionary = UNIT_DEFS.get(sq.unit_id, {})
+		pwr += float(cnt) * (float(d.get("hp", 100)) * 0.25 + float(d.get("atk", 15)) * 4.5 + float(d.get("def", 5)) * 2.5)
+	return int(pwr)
+
+func estimate_enemy_power(enemy_group: Dictionary) -> int:
+	var ws: float = float(enemy_group.get("wave_scale", 1.0))
+	var pwr: float = 0.0
+	for esq in enemy_group.get("squads", []):
+		var cnt: int = int(esq.get("count", 0))
+		var d: Dictionary = UNIT_DEFS.get(esq.get("unit_id", ""), {})
+		pwr += float(cnt) * (float(d.get("hp", 100)) * ws * 0.25 + float(d.get("atk", 15)) * ws * 4.5 + float(d.get("def", 5)) * 2.5)
+	return int(pwr)
+
+func get_threat_label(enemy_group: Dictionary) -> Dictionary:
+	var pp := maxf(1.0, float(estimate_player_power()))
+	var ep := float(estimate_enemy_power(enemy_group))
+	var ratio := ep / pp
+	if ratio < 0.78:
+		return {"text": "弱敌", "color": Color("#76d4b3")}
+	elif ratio <= 1.15:
+		return {"text": "势均", "color": Color("#e4be73")}
+	return {"text": "强敌", "color": Color("#f06e62")}
+
+func get_total_disciples() -> int:
+	var n := 0
+	for s in squads:
+		n += int(s.count)
+	return n + 1
+
+func get_squad_count(unit_id: String) -> int:
+	for s in squads:
+		if s.unit_id == unit_id:
+			return int(s.count)
+	return 0
+
+func get_sect_rank_progress() -> Dictionary:
+	if reputation >= 60:
+		return {"cur": "太上掌教", "next": "已臻化境", "rep": reputation, "req": 60, "pct": 100.0}
+	elif reputation >= 30:
+		return {"cur": "掌门", "next": "太上掌教", "rep": reputation, "req": 60, "pct": clampf(float(reputation - 30) / 30.0 * 100.0, 0.0, 100.0)}
+	elif reputation >= 15:
+		return {"cur": "代理掌门", "next": "掌门", "rep": reputation, "req": 30, "pct": clampf(float(reputation - 15) / 15.0 * 100.0, 0.0, 100.0)}
+	return {"cur": "少宗主", "next": "代理掌门", "rep": reputation, "req": 15, "pct": clampf(float(reputation) / 15.0 * 100.0, 0.0, 100.0)}
+
+func get_total_wounded() -> int:
+	var w := 0
+	for s in squads:
+		w += int(s.get("wounded", 0))
+	return w
+
+func add_disciple(unit_id: String, delta: int) -> void:
+	for s in squads:
+		if s.unit_id == unit_id:
+			s.count = maxi(0, int(s.count) + delta)
+			if s.count == 0 and int(s.get("wounded", 0)) == 0:
+				squads.erase(s)
+			state_changed.emit()
+			return
+	if delta > 0:
+		squads.append({"unit_id": unit_id, "count": delta, "wounded": 0, "xp": 0})
+	state_changed.emit()
+
+func add_item(item_id: String, count: int = 1) -> void:
+	for entry in inventory:
+		if entry.item_id == item_id:
+			entry.count += count
+			state_changed.emit()
+			return
+	inventory.append({"item_id": item_id, "count": count})
+	state_changed.emit()
+
+func remove_item(item_id: String, count: int = 1) -> bool:
+	for i in range(inventory.size()):
+		if inventory[i].item_id == item_id:
+			if int(inventory[i].count) < count:
+				return false
+			inventory[i].count -= count
+			if inventory[i].count <= 0:
+				inventory.remove_at(i)
+			state_changed.emit()
+			return true
+	return false
+
+func equip_or_use(item_id: String) -> String:
+	var def: Dictionary = ITEM_DEFS.get(item_id, {})
+	if def.is_empty():
+		return "未知物品"
+	if def.slot == "material":
+		return "【%s】为炼丹/祭炼灵材，可在山门炼丹房或法宝祭炼中使用。" % def.name
+	if not remove_item(item_id, 1):
+		return "乾坤袋中无此物"
+
+	if def.slot == "consumable":
+		if item_id == "heal_pill":
+			var cured := heal_wounded(3)
+			dao_heart = mini(100, dao_heart + 6)
+			state_changed.emit()
+			return "服下%s，治愈 %d 名伤员，道心 +6！" % [def.name, cured]
+		elif item_id == "calm_pill":
+			dao_heart = mini(100, dao_heart + 18)
+			state_changed.emit()
+			return "服下%s，杂念尽消，道心 +18！" % def.name
+		elif item_id == "qi_pill":
+			cultivation_qi += 90
+			state_changed.emit()
+			return "服下%s，丹海充盈，修为灵气 +90！" % def.name
+
+	var slot: String = def.slot
+	var prev: String = equipped.get(slot, "")
+	equipped[slot] = item_id
+	if prev != "":
+		add_item(prev, 1)
+	state_changed.emit()
+	return "已将【%s】祭炼入本命法位！" % def.name
+
+func unequip_slot(slot: String) -> String:
+	var cur: String = equipped.get(slot, "")
+	if cur == "":
+		return ""
+	equipped[slot] = ""
+	add_item(cur, 1)
+	state_changed.emit()
+	return "已卸下【%s】收入乾坤袋。" % ITEM_DEFS[cur].name
+
+func upgrade_spell(spell_id: String) -> bool:
+	if skill_points <= 0:
+		return false
+	for s in SPELL_DEFS:
+		if s.id == spell_id:
+			var cur: int = int(spell_levels.get(spell_id, 0))
+			if cur >= int(s.max_lv):
+				return false
+			spell_levels[spell_id] = cur + 1
+			skill_points -= 1
+			chronicle.append("[参悟] 领悟【%s】至第 %d 重。" % [s.name, cur + 1])
+			state_changed.emit()
+			return true
+	return false
+
+func promote_disciple(from_id: String, to_id: String) -> String:
+	var target_squad: Dictionary = {}
+	for s in squads:
+		if s.unit_id == from_id and int(s.count) > 0:
+			target_squad = s
+			break
+	if target_squad.is_empty():
+		return "暂无可晋升的弟子"
+	var from_def: Dictionary = UNIT_DEFS.get(from_id, {})
+	var cost: int = int(from_def.get("promo_cost", 30))
+	var req_xp: int = int(from_def.get("promo_xp", 60))
+	if spirit_stones < cost:
+		return "灵石不足（需 %d 灵石）" % cost
+	if int(target_squad.xp) < req_xp:
+		return "历练不足（需 %d，当前 %d）" % [req_xp, int(target_squad.xp)]
+
+	spirit_stones -= cost
+	target_squad.xp -= req_xp
+	target_squad.count -= 1
+	if target_squad.count <= 0 and int(target_squad.get("wounded", 0)) <= 0:
+		squads.erase(target_squad)
+	add_disciple(to_id, 1)
+	reputation += 2
+	chronicle.append("[晋升] 1 名%s突破境界，晋升为【%s】。" % [from_def.name, UNIT_DEFS[to_id].name])
+	state_changed.emit()
+	return "成功将 1 名【%s】晋升为【%s】！" % [from_def.name, UNIT_DEFS[to_id].name]
+
+func heal_wounded(heal_count: int = 99) -> int:
+	var healed := 0
+	for s in squads:
+		var w: int = int(s.get("wounded", 0))
+		if w > 0:
+			var take := mini(w, heal_count - healed)
+			s.wounded = w - take
+			s.count = int(s.count) + take
+			healed += take
+			if healed >= heal_count:
+				break
+	if healed > 0:
+		state_changed.emit()
+	return healed
+
+func gain_battle_rewards(won: bool, enemy_group: Dictionary, ally_losses_by_uid: Dictionary, kills: int) -> Dictionary:
+	var rescue_rate := 0.28 + float(destiny.get("heal_bonus", 0.0)) + float(spirit_root.get("heal_bonus", 0.0))
+	var total_dead := 0
+	var total_rescued := 0
+	for uid in ally_losses_by_uid:
+		var lost: int = int(ally_losses_by_uid[uid])
+		if lost <= 0:
+			continue
+		var rescued := int(round(float(lost) * rescue_rate)) if won else 0
+		var dead := lost - rescued
+		total_dead += dead
+		total_rescued += rescued
+		for s in squads:
+			if s.unit_id == uid:
+				s.count = maxi(0, int(s.count) - lost)
+				s.wounded = int(s.get("wounded", 0)) + rescued
+				break
+
+	var loot_mult := 1.0 + float(destiny.get("loot_bonus", 0.0))
+	var stones := int(float(enemy_group.get("reward_stones", 150)) * loot_mult) if won else 0
+	var qi_mult := 1.0 + float(spell_levels.get("vein_master", 0)) * 0.15
+	var gain_qi := int(float((55 + kills * 14) if won else 20) * qi_mult)
+	var rep := 4 if won else 0
+	spirit_stones += stones
+	reputation += rep
+	cultivation_qi += gain_qi
+
+	if reputation >= 60:
+		player_title = "浮云宗 太上掌教"
+	elif reputation >= 30:
+		player_title = "浮云宗 掌门"
+	elif reputation >= 15:
+		player_title = "浮云宗 代理掌门"
+	else:
+		player_title = "浮云宗 少宗主"
+
+	var squad_xp := 50 + kills * 10
+	for s in squads:
+		s.xp = int(s.xp) + squad_xp
+
+	var dropped_items: Array[String] = []
+	if won:
+		quests.first_win = true
+		dao_heart = mini(100, dao_heart + 7)
+		for lid in enemy_group.get("loot_pool", []):
+			dropped_items.append(str(lid))
+		for b in bounties:
+			if b.accepted and not b.done and b.target_id == enemy_group.get("id", ""):
+				b.done = true
+				quests.finish_bounty = true
+		chronicle.append("[捷报] 破敌【%s】，斩敌 %d，缴获 %d 灵石，修为 +%d。" % [enemy_group.get("name", ""), kills, stones, gain_qi])
+		world_enemies.erase(enemy_group)
+		if world_enemies.is_empty():
+			world_wave += 1
+			chronicle.append("[灵潮] 九州妖魔扫荡一空，灵潮再起（第 %d 劫）！" % world_wave)
+			spawn_world_enemies()
+	else:
+		dao_heart = maxi(15, dao_heart - 12)
+		chronicle.append("[暂退] 与【%s】苦战不敌，收拢弟子暂避。" % enemy_group.get("name", ""))
+
+	state_changed.emit()
+	return {
+		"stones": stones, "qi": gain_qi, "squad_xp": squad_xp, "rep": rep,
+		"dead": total_dead, "rescued": total_rescued, "kills": kills,
+		"loot": dropped_items
+	}
+
+func advance_time(minutes_delta: float) -> void:
+	var prev_hour := int(day_minutes / 60)
+	day_minutes += int(minutes_delta)
+	if camping_minutes > 0.0:
+		camping_minutes = maxf(0.0, camping_minutes - minutes_delta)
+		if int(camping_minutes) % 60 < int(minutes_delta):
+			dao_heart = mini(100, dao_heart + 3)
+			cultivation_qi += 8
+			heal_wounded(1)
+	if day_minutes >= 24 * 60:
+		day_minutes -= 24 * 60
+		day_count += 1
+		# 已护持灵脉每日自动聚灵产出
+		for vid in controlled_veins:
+			var v: Dictionary = controlled_veins[vid]
+			if bool(v.get("claimed", false)):
+				v["stored_stones"] = int(v.get("stored_stones", 0)) + 45
+				v["stored_qi"] = int(v.get("stored_qi", 0)) + 22
+				controlled_veins[vid] = v
+		if day_count > 30:
+			day_count = 1
+			month_count += 1
+	if int(day_minutes / 60) != prev_hour:
+		state_changed.emit()
+
+func format_calendar() -> String:
+	var h := int(day_minutes / 60) % 24
+	var m := int(day_minutes) % 60
+	return "修真历 %d年%d月%d日 %02d:%02d" % [year_count, month_count, day_count, h, m]
+
+func save_to_slot(slot: int) -> bool:
+	var data := {
+		"player_name": player_name, "player_title": player_title, "player_gender": player_gender,
+		"spirit_root_id": spirit_root.id, "destiny_id": destiny.id,
+		"spirit_stones": spirit_stones, "dao_heart": dao_heart, "reputation": reputation,
+		"realm_idx": realm_idx, "cultivation_qi": cultivation_qi, "skill_points": skill_points,
+		"day_minutes": day_minutes, "day_count": day_count, "month_count": month_count, "year_count": year_count,
+		"chronicle": chronicle, "spell_levels": spell_levels,
+		"equipped": equipped, "artifact_refine": artifact_refine,
+		"inventory": inventory, "squads": squads,
+		"world_pos": [world_pos.x, world_pos.y], "world_wave": world_wave,
+		"quests": quests, "bounties": bounties, "controlled_veins": controlled_veins
+	}
+	var f := FileAccess.open(SAVE_PATH_FMT % slot, FileAccess.WRITE)
+	if f == null:
+		return false
+	f.store_string(JSON.stringify(data))
+	f.close()
+	return true
+
+func has_save_slot(slot: int) -> bool:
+	return FileAccess.file_exists(SAVE_PATH_FMT % slot)
+
+func get_save_summary(slot: int) -> String:
+	if not has_save_slot(slot):
+		return "空玉简 尚无修行印记"
+	var f := FileAccess.open(SAVE_PATH_FMT % slot, FileAccess.READ)
+	if f == null:
+		return "玉简受损"
+	var parsed: Variant = JSON.parse_string(f.get_as_text())
+	f.close()
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return "玉简受损"
+	var d: Dictionary = parsed
+	var r_idx := clampi(int(d.get("realm_idx", 0)), 0, REALMS.size() - 1)
+	return "%s %s 灵石 %d 修真历%d年%d月%d日" % [
+		str(d.get("player_name", "修士")), REALMS[r_idx].name,
+		int(d.get("spirit_stones", 0)), int(d.get("year_count", 618)),
+		int(d.get("month_count", 3)), int(d.get("day_count", 15))
+	]
+
+func load_from_slot(slot: int) -> bool:
+	if not has_save_slot(slot):
+		return false
+	var f := FileAccess.open(SAVE_PATH_FMT % slot, FileAccess.READ)
+	if f == null:
+		return false
+	var parsed: Variant = JSON.parse_string(f.get_as_text())
+	f.close()
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return false
+	var d: Dictionary = parsed
+	player_name = str(d.get("player_name", "清虚道长"))
+	player_title = str(d.get("player_title", "浮云宗 少宗主"))
+	player_gender = str(d.get("player_gender", "male"))
+	for sr in SPIRIT_ROOTS:
+		if sr.id == str(d.get("spirit_root_id", "metal")):
+			spirit_root = sr
+			break
+	for dest in DESTINIES:
+		if dest.id == str(d.get("destiny_id", "qingyun")):
+			destiny = dest
+			break
+	spirit_stones = int(d.get("spirit_stones", 1500))
+	dao_heart = int(d.get("dao_heart", 76))
+	reputation = int(d.get("reputation", 5))
+	realm_idx = clampi(int(d.get("realm_idx", 0)), 0, REALMS.size() - 1)
+	cultivation_qi = int(d.get("cultivation_qi", 45))
+	skill_points = int(d.get("skill_points", 2))
+	day_minutes = int(d.get("day_minutes", 390))
+	day_count = int(d.get("day_count", 15))
+	month_count = int(d.get("month_count", 3))
+	year_count = int(d.get("year_count", 618))
+	chronicle.clear()
+	for line in d.get("chronicle", []):
+		chronicle.append(str(line))
+	spell_levels = d.get("spell_levels", spell_levels)
+	equipped = d.get("equipped", equipped)
+	artifact_refine = d.get("artifact_refine", {"weapon": 0, "array": 0, "robe": 0, "pet": 0, "talisman": 0})
+	inventory.clear()
+	for entry in d.get("inventory", []):
+		inventory.append(entry)
+	squads.clear()
+	for sq in d.get("squads", []):
+		squads.append(sq)
+	var wp: Array = d.get("world_pos", [560, 420])
+	world_pos = Vector2(float(wp[0]), float(wp[1]))
+	world_target = world_pos
+	world_wave = int(d.get("world_wave", 1))
+	quests = d.get("quests", quests)
+	bounties.clear()
+	for b in d.get("bounties", []):
+		bounties.append(b)
+	controlled_veins = d.get("controlled_veins", {"luoxia_vein": {"claimed": false, "stored_stones": 0, "stored_qi": 0}})
+	state_changed.emit()
+	return true

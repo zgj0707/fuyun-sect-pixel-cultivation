@@ -1,0 +1,1089 @@
+extends Control
+## 2D 实时修仙阵法战场：五大古阵真实加成 -> 宗门灵力池聚气神通 -> 战后修为与灵材详报
+
+signal battle_finished
+
+const BattleCanvasScript = preload("res://scripts/battle/battle_canvas.gd")
+
+const EDICT_COSTS := {"rain": 35.0, "turtle": 25.0, "five": 45.0}
+
+var _enemy_group: Dictionary = {}
+var _canvas: Control
+var _phase: String = "deploy"
+var _active_array: String = "xuangui"
+
+var _ally_bar: ProgressBar
+var _enemy_bar: ProgressBar
+var _mana_bar: ProgressBar
+var _mana_lbl: Label
+var _ally_heart_lbl: Label
+var _enemy_evil_lbl: Label
+var _count_lbl: Label
+var _status_lbl: Label
+var _pause_btn: Button
+var _spd_btn: Button
+var _log_lbl: Label
+var _battle_logs: Array[String] = []
+
+var _deploy_panel: PanelContainer
+var _array_desc_lbl: Label
+var _start_btn: Button
+var _bottom_orders: HBoxContainer
+var _squad_cards_row: HBoxContainer
+var _edict_panel: PanelContainer
+var _edict_toggle_btn: Button
+var _stance_box: VBoxContainer
+var _edict_btns: Dictionary = {}
+
+var _selected_squad_id: String = "all"
+var _paused: bool = false
+var _speed: float = 1.0
+var _ally_heart: float = 76.0
+var _enemy_evil: float = 72.0
+var _enemy_routed: bool = false
+var _mana: float = 40.0
+var _hitstop_timer: float = 0.0
+var _ally_losses_by_uid: Dictionary = {}
+var _enemy_kills: int = 0
+var _flank_kills: int = 0
+var _ally_stats_dmg: Dictionary = {}
+var _enemy_stats_dmg: Dictionary = {}
+var _squad_cards: Dictionary = {}
+var _squad_order_keys: Array[String] = ["all"]
+var _all_squad_btn: Button
+var _stance_btns: Dictionary = {}
+var _form_btns: Dictionary = {}
+
+func setup_encounter(enemy_group: Dictionary) -> void:
+	_enemy_group = enemy_group
+
+func _ready() -> void:
+	_ally_heart = float(GameState.dao_heart)
+	_canvas = Control.new()
+	_canvas.set_script(BattleCanvasScript)
+	_canvas.ground_clicked.connect(_on_ground_clicked)
+	_canvas.ground_dragged.connect(_on_ground_dragged)
+	add_child(_canvas)
+
+	_spawn_units()
+	_build_hud()
+	if GameState.formation_presets.auto_reuse and not GameState.formation_presets.last.is_empty():
+		_load_preset_dict(GameState.formation_presets.last)
+	_apply_formation("xuangui")
+	_set_phase("deploy")
+
+func _unhandled_input(event: InputEvent) -> void:
+	if _phase != "combat":
+		return
+	if event is InputEventKey and event.pressed and not event.echo:
+		match event.keycode:
+			KEY_SPACE:
+				_toggle_pause()
+			KEY_1:
+				_set_stance("engage")
+			KEY_2:
+				_set_stance("hold")
+			KEY_3:
+				_set_stance("volley")
+			KEY_Q:
+				_cast_edict("rain")
+			KEY_W:
+				_cast_edict("turtle")
+			KEY_E:
+				_cast_edict("five")
+			KEY_R:
+				_cycle_speed()
+			KEY_TAB:
+				var idx := _squad_order_keys.find(_selected_squad_id)
+				var next_id := _squad_order_keys[(idx + 1) % _squad_order_keys.size()]
+				_selected_squad_id = next_id
+				_canvas.selected_squad_tag = next_id
+				_push_log("切换统御：%s" % ("全军" if next_id == "all" else GameState.UNIT_DEFS[next_id].name))
+
+func _make_unit_dict(id: String, uid: String, u_name: String, team: String, is_leader: bool,
+		role: String, atk_range: float, hp: int, atk: int, def_v: int, spd: float, interval: float,
+		slot: Vector2, facing: int) -> Dictionary:
+	return {
+		"id": id, "unit_id": uid, "name": u_name, "team": team,
+		"is_leader": is_leader, "role": role, "range": atk_range, "hp": hp, "max_hp": hp,
+		"hp_trail": float(hp), "atk": atk, "def": def_v, "speed": spd, "interval": interval,
+		"pos": slot, "slot": slot, "facing": facing, "alive": true,
+		"cooldown": randf() * 0.25, "anim_time": randf() * 2.0, "moving": false,
+		"attack_anim": 0.0, "hit_flash": 0.0, "knock": Vector2.ZERO,
+		"squash": Vector2.ONE, "tilt": 0.0,
+		"order": "march", "stance": "engage",
+		"move_target": Vector2.ZERO, "move_timer": 0.0,
+		"boss_cd": 4.5, "boss_charging": false, "boss_charge_t": 0.0, "boss_charge_pos": Vector2.ZERO
+	}
+
+func _spawn_units() -> void:
+	_canvas.units.clear()
+	_ally_stats_dmg.clear()
+	_enemy_stats_dmg.clear()
+	_ally_losses_by_uid.clear()
+	_squad_order_keys = ["all"]
+
+	var l_stats := GameState.get_leader_combat_stats()
+	_canvas.units.append(_make_unit_dict(
+		"leader", "leader", GameState.player_name, "ally", true, "sword", 145.0,
+		l_stats.hp, l_stats.atk, l_stats.def, 78.0, 0.86, Vector2(410, 350), 1
+	))
+
+	for sq in GameState.squads:
+		var uid: String = sq.unit_id
+		var cnt: int = int(sq.count)
+		if cnt <= 0:
+			continue
+		_squad_order_keys.append(uid)
+		var def: Dictionary = GameState.UNIT_DEFS[uid]
+		_ally_stats_dmg[uid] = {"name": def.name, "total": cnt, "losses": 0, "dmg": 0}
+		_ally_losses_by_uid[uid] = 0
+		for i in range(cnt):
+			var base_x := 500.0 if def.role == "tank" else (410.0 if def.role == "sword" else 330.0)
+			var slot := Vector2(base_x - float(int(i / 5)) * 46.0, 210.0 + float(i % 5) * 54.0)
+			var hp_mult := 1.0 + float(GameState.spell_levels.get("body_forge", 0)) * 0.06 + float(GameState.spirit_root.get("hp_pct", 0.0))
+			if GameState.destiny.id == "xuangui":
+				hp_mult += 0.12
+			var max_hp := int(float(def.hp) * hp_mult)
+			_canvas.units.append(_make_unit_dict(
+				"%s_%d" % [uid, i], uid, def.name, "ally", false, def.role, float(def.range),
+				max_hp, int(def.atk), int(def.def) + int(GameState.spell_levels.get("iron_armor", 0)) * 3,
+				float(def.speed), float(def.interval), slot, 1
+			))
+
+	var wscale: float = float(_enemy_group.get("wave_scale", 1.0))
+	for esq in _enemy_group.get("squads", []):
+		var euid: String = esq.unit_id
+		var edef: Dictionary = GameState.UNIT_DEFS[euid]
+		_enemy_stats_dmg[euid] = {"name": edef.name, "total": int(esq.count), "losses": 0, "dmg": 0}
+		for i in range(int(esq.count)):
+			var base_ex := 1010.0 if edef.role == "boss" else 900.0
+			var slot := Vector2(base_ex + float(int(i / 5)) * 48.0, 210.0 + float(i % 5) * 56.0)
+			_canvas.units.append(_make_unit_dict(
+				"e_%s_%d" % [euid, i], euid, edef.name, "enemy", false, edef.role, float(edef.range),
+				int(float(edef.hp) * wscale), int(float(edef.atk) * wscale), int(edef.def),
+				float(edef.speed), float(edef.interval), slot, -1
+			))
+
+func _build_hud() -> void:
+	var top_bar := PanelContainer.new()
+	top_bar.position = Vector2(330, 12)
+	top_bar.size = Vector2(620, 62)
+	InkTheme.apply_ink_panel(top_bar, 8.0)
+	add_child(top_bar)
+	var tv := VBoxContainer.new()
+	tv.add_theme_constant_override("separation", 4)
+	top_bar.add_child(tv)
+
+	var th := HBoxContainer.new()
+	th.add_theme_constant_override("separation", 8)
+	tv.add_child(th)
+
+	_ally_heart_lbl = Label.new()
+	_ally_heart_lbl.custom_minimum_size = Vector2(64, 0)
+	_ally_heart_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_ally_heart_lbl.add_theme_font_size_override("font_size", 13)
+	_ally_heart_lbl.add_theme_color_override("font_color", InkTheme.JADE_LIGHT)
+	th.add_child(_ally_heart_lbl)
+
+	_ally_bar = ProgressBar.new()
+	_ally_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_ally_bar.custom_minimum_size = Vector2(0, 14)
+	_ally_bar.show_percentage = false
+	InkTheme.style_progress(_ally_bar, InkTheme.JADE_LIGHT)
+	th.add_child(_ally_bar)
+
+	_count_lbl = Label.new()
+	_count_lbl.custom_minimum_size = Vector2(80, 0)
+	_count_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_count_lbl.add_theme_color_override("font_color", InkTheme.GOLD_BRIGHT)
+	th.add_child(_count_lbl)
+
+	_enemy_bar = ProgressBar.new()
+	_enemy_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_enemy_bar.custom_minimum_size = Vector2(0, 14)
+	_enemy_bar.show_percentage = false
+	InkTheme.style_progress(_enemy_bar, InkTheme.CINNABAR)
+	th.add_child(_enemy_bar)
+
+	_enemy_evil_lbl = Label.new()
+	_enemy_evil_lbl.custom_minimum_size = Vector2(64, 0)
+	_enemy_evil_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_enemy_evil_lbl.add_theme_font_size_override("font_size", 13)
+	_enemy_evil_lbl.add_theme_color_override("font_color", Color("#ef8a7f"))
+	th.add_child(_enemy_evil_lbl)
+
+	# 宗门灵力池条
+	var mana_row := HBoxContainer.new()
+	mana_row.add_theme_constant_override("separation", 8)
+	tv.add_child(mana_row)
+	_mana_lbl = Label.new()
+	_mana_lbl.custom_minimum_size = Vector2(118, 0)
+	_mana_lbl.add_theme_font_size_override("font_size", 12)
+	_mana_lbl.add_theme_color_override("font_color", Color("#9cdcf2"))
+	mana_row.add_child(_mana_lbl)
+	_mana_bar = ProgressBar.new()
+	_mana_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_mana_bar.custom_minimum_size = Vector2(0, 10)
+	_mana_bar.max_value = 100.0
+	_mana_bar.show_percentage = false
+	InkTheme.style_progress(_mana_bar, Color("#54798c"))
+	mana_row.add_child(_mana_bar)
+
+	var status_bg := PanelContainer.new()
+	status_bg.position = Vector2(330, 78)
+	status_bg.size = Vector2(620, 30)
+	InkTheme.apply_ink_panel(status_bg, 4.0)
+	add_child(status_bg)
+	_status_lbl = Label.new()
+	_status_lbl.add_theme_font_size_override("font_size", 13)
+	_status_lbl.add_theme_color_override("font_color", InkTheme.PAPER)
+	_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	status_bg.add_child(_status_lbl)
+
+	var tr_row := HBoxContainer.new()
+	tr_row.position = Vector2(1130, 14)
+	tr_row.add_theme_constant_override("separation", 6)
+	add_child(tr_row)
+	_pause_btn = Button.new()
+	_pause_btn.text = "⏸"
+	_pause_btn.custom_minimum_size = Vector2(54, 42)
+	InkTheme.bind_button_juice(_pause_btn)
+	_pause_btn.pressed.connect(_toggle_pause)
+	tr_row.add_child(_pause_btn)
+	_spd_btn = Button.new()
+	_spd_btn.text = "1X"
+	_spd_btn.custom_minimum_size = Vector2(68, 42)
+	InkTheme.bind_button_juice(_spd_btn)
+	_spd_btn.pressed.connect(_cycle_speed)
+	tr_row.add_child(_spd_btn)
+
+	var log_bg := PanelContainer.new()
+	log_bg.position = Vector2(14, 12)
+	log_bg.size = Vector2(304, 106)
+	InkTheme.apply_ink_panel(log_bg, 8.0)
+	add_child(log_bg)
+	_log_lbl = Label.new()
+	_log_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_log_lbl.add_theme_font_size_override("font_size", 13)
+	_log_lbl.add_theme_color_override("font_color", Color("#c8f0be"))
+	log_bg.add_child(_log_lbl)
+
+	# 战前五大修仙古阵部署面板
+	_deploy_panel = PanelContainer.new()
+	_deploy_panel.position = Vector2(16, 124)
+	_deploy_panel.size = Vector2(276, 488)
+	InkTheme.apply_ink_panel(_deploy_panel, 12.0)
+	add_child(_deploy_panel)
+	var dv := VBoxContainer.new()
+	dv.add_theme_constant_override("separation", 8)
+	_deploy_panel.add_child(dv)
+
+	var dt := Label.new()
+	dt.text = "五大修仙古阵"
+	dt.add_theme_font_size_override("font_size", 18)
+	dt.add_theme_color_override("font_color", InkTheme.GOLD_BRIGHT)
+	dv.add_child(dt)
+
+	for aid in ["xuangui", "qinglian", "bagua", "wuxing", "pojun"]:
+		var adef: Dictionary = GameState.ARRAY_DEFS[aid]
+		var fb := Button.new()
+		fb.text = adef.name
+		fb.icon = PixelArtGen.get_icon_texture("array")
+		fb.custom_minimum_size = Vector2(0, 42)
+		InkTheme.bind_button_juice(fb)
+		fb.pressed.connect(_apply_formation.bind(aid))
+		_form_btns[aid] = fb
+		dv.add_child(fb)
+
+	var desc_box := PanelContainer.new()
+	desc_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	InkTheme.apply_paper_panel(desc_box, 8.0)
+	dv.add_child(desc_box)
+	_array_desc_lbl = Label.new()
+	_array_desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_array_desc_lbl.add_theme_font_size_override("font_size", 13)
+	_array_desc_lbl.add_theme_color_override("font_color", InkTheme.INK_DARK)
+	_array_desc_lbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0))
+	desc_box.add_child(_array_desc_lbl)
+
+	var pr_row := HBoxContainer.new()
+	pr_row.add_theme_constant_override("separation", 6)
+	dv.add_child(pr_row)
+	var b_s1 := Button.new(); b_s1.text = "存阵位"; b_s1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	InkTheme.bind_button_juice(b_s1)
+	b_s1.pressed.connect(func(): GameState.formation_presets.slot1 = _dump_preset(); _push_log("已保存当前阵位"))
+	pr_row.add_child(b_s1)
+	var b_l1 := Button.new(); b_l1.text = "载阵位"; b_l1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	InkTheme.bind_button_juice(b_l1)
+	b_l1.pressed.connect(func(): _load_preset_dict(GameState.formation_presets.slot1))
+	pr_row.add_child(b_l1)
+
+	var auto_btn := Button.new()
+	auto_btn.text = "自动沿用：" + ("开" if GameState.formation_presets.auto_reuse else "关")
+	InkTheme.bind_button_juice(auto_btn)
+	auto_btn.pressed.connect(func():
+		GameState.formation_presets.auto_reuse = not GameState.formation_presets.auto_reuse
+		auto_btn.text = "自动沿用：" + ("开" if GameState.formation_presets.auto_reuse else "关")
+	)
+	dv.add_child(auto_btn)
+
+	_start_btn = Button.new()
+	_start_btn.text = "开启斗法"
+	_start_btn.position = Vector2(1118, 324)
+	_start_btn.custom_minimum_size = Vector2(138, 66)
+	InkTheme.apply_button_variant(_start_btn, "danger")
+	InkTheme.bind_button_juice(_start_btn)
+	_start_btn.pressed.connect(func():
+		GameState.formation_presets.last = _dump_preset()
+		_set_phase("combat")
+	)
+	add_child(_start_btn)
+
+	# 右侧三姿态面板（统一右缘对齐 x=1256，留 24px 安全边距）
+	_stance_box = VBoxContainer.new()
+	_stance_box.position = Vector2(1144, 168)
+	_stance_box.add_theme_constant_override("separation", 8)
+	add_child(_stance_box)
+	for st in [["突进", "engage"], ["固守", "hold"], ["游斗", "volley"]]:
+		var stb := Button.new()
+		stb.text = st[0]
+		stb.custom_minimum_size = Vector2(112, 46)
+		InkTheme.bind_button_juice(stb)
+		stb.pressed.connect(_set_stance.bind(st[1]))
+		_stance_btns[st[1]] = stb
+		_stance_box.add_child(stb)
+	_highlight_stance_btn("engage")
+
+	_bottom_orders = HBoxContainer.new()
+	_bottom_orders.position = Vector2(410, 586)
+	_bottom_orders.add_theme_constant_override("separation", 8)
+	add_child(_bottom_orders)
+	for ospec in [["御风急行", "rush"], ["结阵推进", "march"], ["护卫掌门", "guard"], ["全员撤离", "retreat"]]:
+		var ob := Button.new()
+		ob.text = ospec[0]
+		ob.custom_minimum_size = Vector2(110, 40)
+		InkTheme.apply_button_variant(ob, "parchment")
+		InkTheme.bind_button_juice(ob)
+		ob.pressed.connect(_issue_order.bind(ospec[1]))
+		_bottom_orders.add_child(ob)
+
+	_squad_cards_row = HBoxContainer.new()
+	_squad_cards_row.position = Vector2(240, 634)
+	_squad_cards_row.size = Vector2(800, 74)
+	_squad_cards_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_squad_cards_row.add_theme_constant_override("separation", 10)
+	add_child(_squad_cards_row)
+	_rebuild_squad_cards()
+
+	_edict_panel = PanelContainer.new()
+	_edict_panel.position = Vector2(1070, 344)
+	_edict_panel.size = Vector2(186, 184)
+	InkTheme.apply_ink_panel(_edict_panel, 10.0)
+	add_child(_edict_panel)
+	var ev := VBoxContainer.new()
+	ev.add_theme_constant_override("separation", 8)
+	_edict_panel.add_child(ev)
+	for espec in [
+		["万剑齐发(Q) 35灵", "rain", "danger"],
+		["玄龟固阵(W) 25灵", "turtle", "primary"],
+		["五行天雷(E) 45灵", "five", "gold"]
+	]:
+		var eb := Button.new()
+		eb.text = espec[0]
+		eb.custom_minimum_size = Vector2(162, 46)
+		InkTheme.apply_button_variant(eb, espec[2])
+		InkTheme.bind_button_juice(eb)
+		eb.pressed.connect(_cast_edict.bind(espec[1]))
+		_edict_btns[espec[1]] = eb
+		ev.add_child(eb)
+
+	_edict_toggle_btn = Button.new()
+	_edict_toggle_btn.text = "灵力神通 ▾"
+	_edict_toggle_btn.position = Vector2(1128, 536)
+	_edict_toggle_btn.custom_minimum_size = Vector2(128, 42)
+	InkTheme.apply_button_variant(_edict_toggle_btn, "gold")
+	InkTheme.bind_button_juice(_edict_toggle_btn)
+	_edict_toggle_btn.pressed.connect(func(): _edict_panel.visible = not _edict_panel.visible)
+	add_child(_edict_toggle_btn)
+
+func _toggle_pause() -> void:
+	_paused = not _paused
+	_pause_btn.text = "▶" if _paused else "⏸"
+
+func _cycle_speed() -> void:
+	if _speed < 0.8:
+		_speed = 1.0; _spd_btn.text = "1X"
+	elif _speed < 1.5:
+		_speed = 2.0; _spd_btn.text = "2X"
+	else:
+		_speed = 0.5; _spd_btn.text = "0.5X"
+
+func _dump_preset() -> Dictionary:
+	var d := {}
+	for u in _canvas.units:
+		if u.team == "ally":
+			d[u.id] = [u.pos.x, u.pos.y]
+	return d
+
+func _load_preset_dict(d: Dictionary) -> void:
+	if d.is_empty():
+		return
+	for u in _canvas.units:
+		if u.team == "ally" and d.has(u.id):
+			var arr: Array = d[u.id]
+			u.pos = Vector2(float(arr[0]), float(arr[1]))
+			u.slot = u.pos
+
+func _rebuild_squad_cards() -> void:
+	for c in _squad_cards_row.get_children():
+		c.queue_free()
+	_squad_cards.clear()
+
+	_all_squad_btn = Button.new()
+	_all_squad_btn.text = "统御全宗"
+	_all_squad_btn.custom_minimum_size = Vector2(100, 66)
+	InkTheme.bind_button_juice(_all_squad_btn)
+	_all_squad_btn.pressed.connect(func(): _select_squad("all"))
+	_squad_cards_row.add_child(_all_squad_btn)
+
+	for sq in GameState.squads:
+		if int(sq.count) <= 0:
+			continue
+		var uid: String = sq.unit_id
+		var card := Button.new()
+		card.custom_minimum_size = Vector2(154, 66)
+		InkTheme.bind_button_juice(card)
+		card.pressed.connect(func(): _select_squad(uid))
+		_squad_cards[uid] = card
+		_squad_cards_row.add_child(card)
+	_select_squad("all")
+	_update_hud_numbers(0.016)
+
+func _select_squad(uid: String) -> void:
+	_selected_squad_id = uid
+	_canvas.selected_squad_tag = uid
+	if _all_squad_btn != null:
+		InkTheme.apply_button_variant(_all_squad_btn, "gold" if uid == "all" else "default")
+	for k in _squad_cards:
+		var c: Button = _squad_cards[k]
+		InkTheme.apply_button_variant(c, "gold" if k == uid else "parchment")
+
+func _highlight_stance_btn(st: String) -> void:
+	var labels := {"engage": "御敌突进", "hold": "结阵固守", "volley": "御剑游斗"}
+	for k in _stance_btns:
+		var b: Button = _stance_btns[k]
+		InkTheme.apply_button_variant(b, "primary" if k == st else "default")
+		b.text = ("▶ " + labels[k]) if k == st else labels[k]
+
+func _set_phase(p: String) -> void:
+	_phase = p
+	_canvas.phase = p
+	_deploy_panel.visible = (p == "deploy")
+	_start_btn.visible = (p == "deploy")
+	_bottom_orders.visible = (p == "combat")
+	_edict_toggle_btn.visible = (p == "combat")
+	_edict_panel.visible = (p == "combat")
+	_stance_box.visible = (p == "combat")
+	var aname := str(GameState.ARRAY_DEFS.get(_active_array, {}).get("name", "古阵"))
+	_status_lbl.text = (
+		"战前布阵中 (%s) 拖曳布位，就绪后开启斗法" % aname
+		if p == "deploy"
+		else "斗法中 (%s) 点地移军 | 1/2/3姿态 | Q/W/E灵力神通 | Tab切队" % aname
+	)
+
+func _set_stance(st: String) -> void:
+	for u in _canvas.units:
+		if u.team == "ally" and (_selected_squad_id == "all" or u.unit_id == _selected_squad_id):
+			u.stance = st
+	_highlight_stance_btn(st)
+	_push_log("姿态切换：%s" % ("御敌突进" if st == "engage" else ("结阵固守" if st == "hold" else "御剑游斗")))
+
+func _on_ground_dragged(pos: Vector2) -> void:
+	if _phase == "deploy":
+		_place_selected_at(pos, false)
+
+func _on_ground_clicked(pos: Vector2) -> void:
+	if _phase == "deploy":
+		_place_selected_at(pos, true)
+	elif _phase == "combat":
+		var n := 0
+		for u in _canvas.units:
+			if u.alive and u.team == "ally" and (_selected_squad_id == "all" or u.unit_id == _selected_squad_id):
+				n += 1
+				var off := Vector2(-float(int((n - 1) / 4)) * 24.0, float((n - 1) % 4 - 1.5) * 30.0)
+				u.move_target = Vector2(clampf(pos.x + off.x, 45.0, 1235.0), clampf(pos.y + off.y, 110.0, 580.0))
+				u.move_timer = 3.5
+		_canvas.move_order_pos = pos
+		_canvas.move_order_timer = 2.2
+		_canvas.ripples.append({"pos": pos, "age": 0.0, "life": 0.45, "color": InkTheme.JADE_LIGHT})
+		AudioMgr.play_sfx("ui_click", -8.0, 0.06)
+
+func _place_selected_at(pos: Vector2, with_ripple: bool) -> void:
+	var target_x := clampf(pos.x, 300.0, 580.0)
+	var target_y := clampf(pos.y, 120.0, 560.0)
+	var n := 0
+	for u in _canvas.units:
+		if u.team == "ally" and (_selected_squad_id == "all" or u.unit_id == _selected_squad_id):
+			n += 1
+			var off := Vector2(-float(int((n - 1) / 4)) * 28.0, float((n - 1) % 4 - 1.5) * 40.0)
+			u.pos = Vector2(clampf(target_x + off.x, 285, 610), clampf(target_y + off.y, 110, 575))
+			u.slot = u.pos
+	if with_ripple:
+		_canvas.ripples.append({"pos": Vector2(target_x, target_y), "age": 0.0, "life": 0.5, "color": InkTheme.GOLD})
+
+func _apply_formation(aid: String) -> void:
+	_active_array = aid
+	_canvas.active_array = aid
+	for k in _form_btns:
+		var fb: Button = _form_btns[k]
+		var adef: Dictionary = GameState.ARRAY_DEFS[k]
+		InkTheme.apply_button_variant(fb, "gold" if k == aid else "default")
+		fb.text = ("▶ " + adef.name) if k == aid else adef.name
+	var cur_def: Dictionary = GameState.ARRAY_DEFS[aid]
+	if _array_desc_lbl != null:
+		_array_desc_lbl.text = "【%s】\n%s" % [cur_def.name, cur_def.desc]
+
+	var n := 0
+	for u in _canvas.units:
+		if u.team == "ally" and (_selected_squad_id == "all" or u.unit_id == _selected_squad_id):
+			n += 1
+			var idx := n - 1
+			if aid == "xuangui":
+				var x_off := 495.0 if u.role == "tank" else (415.0 if u.role == "melee" else 340.0)
+				u.pos = Vector2(x_off - float(int(idx / 6)) * 24.0, 200.0 + float(idx % 6) * 46.0)
+			elif aid == "qinglian":
+				var ang := float(idx) * 0.65
+				var rad := 42.0 + float(int(idx / 6)) * 46.0
+				u.pos = Vector2(410.0 + cos(ang) * rad, 340.0 + sin(ang) * rad * 1.15)
+			elif aid == "bagua":
+				u.pos = Vector2(400.0 - float(int(idx / 6)) * 38.0, 175.0 + float(idx % 6) * 54.0)
+			elif aid == "wuxing":
+				u.pos = Vector2(320.0 + float(idx % 4) * 62.0, 165.0 + float(int(idx / 4)) * 88.0)
+			else: # pojun
+				var row := float(idx % 5) - 2.0
+				u.pos = Vector2(490.0 - absf(row) * 34.0 - float(int(idx / 5)) * 28.0, 340.0 + row * 46.0)
+			u.slot = u.pos
+
+func _issue_order(order: String) -> void:
+	for u in _canvas.units:
+		if u.team == "ally" and (_selected_squad_id == "all" or u.unit_id == _selected_squad_id):
+			u.order = order
+			u.move_timer = 0.0
+	var names := {"rush": "御风急行", "march": "结阵推进", "guard": "护卫掌门", "retreat": "鸣金撤退"}
+	_push_log("传令：%s！" % names.get(order, order))
+
+func _cast_edict(eid: String) -> void:
+	if _phase != "combat":
+		return
+	var cost: float = float(EDICT_COSTS.get(eid, 30.0))
+	if _mana < cost:
+		_push_log("宗门灵力不足（需 %d）" % int(cost))
+		return
+	var enemies := _get_alive_team("enemy")
+	if enemies.is_empty():
+		return
+	_mana = maxf(0.0, _mana - cost)
+	var root_fire_mult := 1.15 if GameState.spirit_root.id == "fire" else 1.0
+	if eid == "rain":
+		var dmg := 52.0 * (1.0 + float(GameState.spell_levels.get("arrow_rain", 0)) * 0.22) * root_fire_mult
+		for i in range(mini(8, enemies.size())):
+			var t := enemies[randi() % enemies.size()]
+			_canvas.sky_swords.append({"pos": t.pos, "age": 0.0, "life": 0.45, "color": Color("#8ce0ff")})
+			_apply_damage(t, dmg, null, true)
+		_canvas.edict_fx.append({"kind": "rain", "pos": Vector2(640, 360), "age": 0.0, "life": 0.4})
+		_canvas.add_trauma(0.45)
+		_hitstop_timer = maxf(_hitstop_timer, 0.05)
+		AudioMgr.play_sfx("edict_rain", -4.0, 0.03)
+		_push_log("神通【万剑齐发】落剑敌阵！")
+	elif eid == "turtle":
+		_canvas.shield_aura_time = 5.0
+		_canvas.ripples.append({"pos": Vector2(460, 340), "age": 0.0, "life": 0.7, "color": InkTheme.JADE_LIGHT})
+		_canvas.edict_fx.append({"kind": "turtle", "pos": Vector2(460, 340), "age": 0.0, "life": 0.9})
+		AudioMgr.play_sfx("edict_turtle", -4.0, 0.02)
+		_push_log("神通【玄龟固阵】全军罡气护体！")
+	elif eid == "five":
+		var center: Vector2 = enemies[0].pos
+		var dmg := 74.0 * (1.0 + float(GameState.spell_levels.get("five_elements", 0)) * 0.25) * root_fire_mult
+		for c in [Color("#e8c55a"), Color("#6ac98e"), Color("#6cbde8"), Color("#e85d46")]:
+			_canvas.sky_swords.append({"pos": center + Vector2(randf_range(-40, 40), randf_range(-30, 30)), "age": 0.0, "life": 0.5, "color": c})
+		for e in enemies:
+			if e.pos.distance_to(center) < 130.0:
+				_apply_damage(e, dmg, null, true)
+		_canvas.edict_fx.append({"kind": "five", "pos": center, "age": 0.0, "life": 0.85})
+		_canvas.add_trauma(0.62)
+		_hitstop_timer = maxf(_hitstop_timer, 0.065)
+		AudioMgr.play_sfx("edict_five", -4.0, 0.03)
+		_push_log("神通【五行天雷】雷火轰鸣！")
+
+func _push_log(msg: String) -> void:
+	_battle_logs.append(msg)
+	if _battle_logs.size() > 4:
+		_battle_logs.pop_front()
+	_log_lbl.text = "\n".join(_battle_logs)
+
+func _process(delta: float) -> void:
+	_canvas.shield_aura_time = maxf(0.0, _canvas.shield_aura_time - delta)
+	_step_vfx(delta)
+
+	if _phase == "combat" and not _paused:
+		if _hitstop_timer > 0.0:
+			_hitstop_timer = maxf(0.0, _hitstop_timer - delta)
+		else:
+			var dt := minf(delta, 0.08) * _speed
+			_canvas.elapsed += dt
+			var dh := GameState.get_dao_heart_buff()
+			var mana_regen := 6.5 * float(dh.mana_mult) * float(GameState.spirit_root.get("mana_regen_mult", 1.0)) * (1.0 + float(GameState.spell_levels.get("vein_master", 0)) * 0.18 + float(GameState.spell_levels.get("arrow_rain", 0)) * 0.10)
+			_mana = minf(100.0, _mana + mana_regen * dt)
+			_step_combat(dt)
+	_update_edict_labels()
+	_update_hud_numbers(delta)
+	_canvas.queue_redraw()
+
+func _update_edict_labels() -> void:
+	var specs := {"rain": ["万剑(Q)", 35.0], "turtle": ["固阵(W)", 25.0], "five": ["天雷(E)", 45.0]}
+	for k in _edict_btns:
+		var btn: Button = _edict_btns[k]
+		var cost: float = float(specs[k][1])
+		var lack := int(ceil(cost - _mana))
+		btn.text = ("%s 耗%d灵" % [specs[k][0], int(cost)]) if lack <= 0 else ("%s 差%d灵" % [specs[k][0], lack])
+		btn.disabled = (_mana < cost)
+
+func _get_alive_team(team: String) -> Array[Dictionary]:
+	var arr: Array[Dictionary] = []
+	for u in _canvas.units:
+		if u.alive and u.team == team:
+			arr.append(u)
+	return arr
+
+func _step_combat(dt: float) -> void:
+	var allies := _get_alive_team("ally")
+	var enemies := _get_alive_team("enemy")
+	if allies.is_empty() or enemies.is_empty():
+		_finish_battle(not allies.is_empty())
+		return
+
+	if not _enemy_routed and _enemy_evil <= 0.0:
+		_enemy_routed = true
+		_push_log("敌阵妖煞涣散，溃不成军！")
+
+	var leader_pos := Vector2(360, 340)
+	for u in allies:
+		if u.is_leader:
+			leader_pos = u.pos
+			break
+
+	# 同阵营 Boids 轻量分离推力
+	for team_list: Array[Dictionary] in [allies, enemies]:
+		var cnt: int = team_list.size()
+		for i in range(cnt):
+			var a: Dictionary = team_list[i]
+			for j in range(i + 1, cnt):
+				var b: Dictionary = team_list[j]
+				var diff: Vector2 = a.pos - b.pos
+				var dist: float = diff.length()
+				if dist > 0.1 and dist < 24.0:
+					var push: Vector2 = diff.normalized() * (24.0 - dist) * 0.45 * minf(1.0, dt * 8.0)
+					a.pos += push
+					b.pos -= push
+
+	for u in _canvas.units:
+		if not u.alive:
+			continue
+		u.anim_time += dt
+		u.cooldown = maxf(0.0, float(u.cooldown) - dt)
+		u.attack_anim = maxf(0.0, float(u.attack_anim) - dt)
+		u.hit_flash = maxf(0.0, float(u.hit_flash) - dt)
+		u.knock = u.knock.lerp(Vector2.ZERO, minf(1.0, dt * 14.0))
+		u.squash = u.squash.lerp(Vector2.ONE, minf(1.0, dt * 14.0))
+		u.tilt = lerpf(float(u.tilt), 0.0, minf(1.0, dt * 12.0))
+		u.hp_trail = lerpf(float(u.hp_trail), float(u.hp), minf(1.0, dt * 5.5))
+		u.moving = false
+
+		if u.role == "boss":
+			if bool(u.boss_charging):
+				u.boss_charge_t = float(u.boss_charge_t) - dt
+				if float(u.boss_charge_t) <= 0.0:
+					u.boss_charging = false
+					_trigger_boss_skill(u, allies)
+				continue
+			else:
+				u.boss_cd = float(u.boss_cd) - dt
+				if float(u.boss_cd) <= 0.0 and not allies.is_empty():
+					u.boss_cd = 6.0
+					u.boss_charging = true
+					u.boss_charge_t = 1.0
+					var c_pos: Vector2 = allies[randi() % allies.size()].pos
+					u.boss_charge_pos = c_pos
+					_canvas.telegraphs.append({"pos": c_pos, "radius": 115.0, "age": 0.0, "life": 1.0})
+					AudioMgr.play_sfx("boss_warn", -4.0, 0.05)
+					_push_log("黑水玄蛟蓄力黑水翻江，速开玄龟固阵！")
+					continue
+
+		if u.team == "ally" and u.order == "retreat":
+			_move_unit(u, Vector2(40, u.pos.y), float(u.speed) * 1.15 * dt)
+			continue
+
+		if u.team == "ally" and float(u.move_timer) > 0.0:
+			u.move_timer = float(u.move_timer) - dt
+			if u.pos.distance_to(u.move_target) > 8.0:
+				_move_unit(u, u.move_target, float(u.speed) * 1.12 * dt)
+				continue
+			else:
+				u.move_timer = 0.0
+
+		var targets := enemies if u.team == "ally" else allies
+		var best_t: Dictionary = {}
+		var best_d := 999999.0
+		for t in targets:
+			var d: float = u.pos.distance_to(t.pos)
+			if t.role == "tank":
+				d *= 0.72
+			if d < best_d:
+				best_d = d
+				best_t = t
+
+		if best_t.is_empty():
+			continue
+
+		var eff_range: float = float(u.range)
+		var eff_interval: float = float(u.interval)
+		if u.team == "ally":
+			if _active_array == "bagua" and (u.role == "sword" or u.role == "talisman"):
+				eff_range += 18.0
+			if _active_array == "qinglian" and (u.role == "sword" or u.is_leader):
+				eff_interval /= 1.15
+			if u.stance == "volley" and (u.role == "sword" or u.role == "talisman"):
+				eff_range *= 1.18
+				eff_interval /= 1.12
+
+		if u.team == "ally" and u.order == "guard" and not u.is_leader and u.pos.distance_to(leader_pos) > 130.0:
+			_move_unit(u, leader_pos + Vector2(randf_range(-40, 40), randf_range(-40, 40)), float(u.speed) * dt)
+		elif u.team == "ally" and u.stance == "volley" and (u.role == "sword" or u.role == "talisman") and best_d < 75.0 and u.pos.x > 90.0:
+			var away_dir: Vector2 = (u.pos - best_t.pos).normalized()
+			_move_unit(u, u.pos + away_dir * 60.0, float(u.speed) * 0.9 * dt)
+			if u.cooldown <= 0.0 and best_d <= eff_range:
+				u.cooldown = eff_interval
+				u.attack_anim = 0.2
+				_perform_attack(u, best_t, targets)
+		elif best_d <= eff_range:
+			u.facing = 1 if best_t.pos.x >= u.pos.x else -1
+			if float(u.cooldown) <= 0.0:
+				u.cooldown = eff_interval
+				u.attack_anim = 0.2
+				_perform_attack(u, best_t, targets)
+		elif u.stance == "hold" and u.team == "ally":
+			pass
+		else:
+			var spd: float = float(u.speed)
+			if u.team == "ally":
+				if _ally_heart >= 80.0:
+					spd *= 1.08
+				if u.order == "rush":
+					spd *= 1.38
+			elif _enemy_routed and u.role != "boss" and u.pos.x < 1120.0:
+				_move_unit(u, Vector2(1180.0, u.pos.y), spd * 0.85 * dt)
+				continue
+			_move_unit(u, best_t.pos, spd * dt)
+
+func _trigger_boss_skill(boss: Dictionary, allies: Array[Dictionary]) -> void:
+	var c_pos: Vector2 = boss.boss_charge_pos
+	var raw := float(boss.atk) * 1.45
+	if _active_array == "wuxing":
+		raw *= 0.70
+	_canvas.ripples.append({"pos": c_pos, "age": 0.0, "life": 0.65, "color": Color("#ff5b4d")})
+	_spawn_burst(c_pos, Color("#3a6978"), 18, 90.0)
+	_canvas.add_trauma(0.62)
+	_hitstop_timer = maxf(_hitstop_timer, 0.065)
+	AudioMgr.play_sfx("edict_five", -4.0, 0.06)
+	for a in allies:
+		if a.alive and a.pos.distance_to(c_pos) <= 115.0:
+			_apply_damage(a, raw, boss, true, false)
+			a.knock += (a.pos - c_pos).normalized() * 14.0
+
+func _move_unit(u: Dictionary, target: Vector2, amount: float) -> void:
+	var cur_pos: Vector2 = u.pos
+	var diff: Vector2 = target - cur_pos
+	var d: float = diff.length()
+	if d > 1.0:
+		u.pos += diff.normalized() * minf(d, amount)
+		u.pos.x = clampf(u.pos.x, 36.0, 1244.0)
+		u.pos.y = clampf(u.pos.y, 112.0, 582.0)
+		u.moving = true
+		if absf(diff.x) > 0.2:
+			u.facing = 1 if diff.x >= 0.0 else -1
+
+func _perform_attack(u: Dictionary, target: Dictionary, targets: Array[Dictionary]) -> void:
+	var dmg := float(u.atk)
+	var dh := GameState.get_dao_heart_buff()
+	if u.team == "ally":
+		_mana = minf(100.0, _mana + 1.5)
+		if u.role == "sword" or u.is_leader:
+			dmg *= 1.0 + float(GameState.spell_levels.get("sword_art", 0)) * 0.12
+			if _active_array == "qinglian":
+				dmg *= 1.08
+		elif u.role == "talisman":
+			dmg *= 1.0 + float(GameState.spell_levels.get("talisman_art", 0)) * 0.15
+		if _active_array == "bagua" and (u.role == "sword" or u.role == "talisman"):
+			dmg *= 1.12
+		if u.stance == "engage" and (u.role == "melee" or u.role == "tank"):
+			dmg *= 1.10
+		dmg *= float(dh.stat_mult)
+	elif _enemy_routed:
+		dmg *= 0.65
+
+	u.squash = Vector2(1.22, 0.80)
+	u.tilt = 0.14 * float(u.facing)
+
+	var is_flank := false
+	if (int(target.facing) > 0 and u.pos.x < target.pos.x - 10.0) or (int(target.facing) < 0 and u.pos.x > target.pos.x + 10.0):
+		is_flank = true
+		dmg *= 1.32
+
+	var crit_chance := 0.15 + float(dh.crit_bonus) + float(GameState.spirit_root.get("crit_bonus", 0.0))
+	if u.team == "ally" and _active_array == "pojun":
+		crit_chance += 0.12
+	var is_crit := (randf() < crit_chance) or is_flank
+	if is_crit and not is_flank:
+		dmg *= 1.5
+
+	if u.role == "sword" or u.role == "talisman":
+		_canvas.projectiles.append({
+			"start": u.pos, "target": target.pos, "age": 0.0, "life": 0.20,
+			"kind": "talisman" if u.role == "talisman" else "sword", "team": u.team
+		})
+		AudioMgr.play_sfx("talisman_cast" if u.role == "talisman" else "sword_slash", -9.0, 0.10)
+	else:
+		var ang: float = (target.pos - u.pos).angle()
+		var sc: Color = Color("#e86354") if u.team == "enemy" else Color("#d9f2ff")
+		_canvas.slashes.append({"pos": u.pos.lerp(target.pos, 0.45), "angle": ang, "radius": 24.0, "age": 0.0, "life": 0.18, "color": sc})
+		AudioMgr.play_sfx("sword_slash", -10.0, 0.12)
+
+	_apply_damage(target, dmg, u, is_crit, is_flank)
+	if u.role == "talisman":
+		_spawn_burst(target.pos, Color("#f27e4b"), 7, 55.0)
+		for e in targets:
+			if e.id != target.id and e.alive and e.pos.distance_to(target.pos) < 55.0:
+				_apply_damage(e, dmg * 0.4, u, false, false)
+
+func _spawn_burst(pos: Vector2, col: Color, count: int, spd: float) -> void:
+	for i in range(count):
+		var ang := randf() * TAU
+		var v := Vector2(cos(ang), sin(ang)) * randf_range(spd * 0.4, spd)
+		_canvas.particles.append({
+			"pos": pos, "vel": v, "age": 0.0, "life": randf_range(0.22, 0.42),
+			"color": col, "size": randf_range(2.5, 4.5)
+		})
+
+func _apply_damage(target: Dictionary, raw_dmg: float, source: Variant, is_crit: bool, is_flank: bool = false) -> void:
+	if not target.alive:
+		return
+	var def_val := float(target.def)
+	if target.team == "ally":
+		if target.stance == "hold":
+			def_val *= 1.20
+	elif source != null and source.team == "ally" and _active_array == "pojun":
+		def_val *= 0.85
+
+	var mit := def_val / (def_val + 40.0)
+	var dmg := maxf(2.0, raw_dmg * (1.0 - mit))
+	if target.team == "ally":
+		if _active_array == "xuangui":
+			dmg *= 0.82
+		if GameState.spirit_root.id == "earth":
+			dmg *= 0.94
+		if _canvas.shield_aura_time > 0.0:
+			var red := 0.30 + float(GameState.spell_levels.get("turtle_array", 0)) * 0.10
+			dmg *= (1.0 - minf(0.52, red))
+
+	target.hp -= int(dmg)
+	target.hit_flash = 0.12
+	target.squash = Vector2(0.82, 1.20)
+	if is_crit:
+		_canvas.add_trauma(0.26)
+		_hitstop_timer = maxf(_hitstop_timer, 0.042)
+		_spawn_burst(target.pos, InkTheme.GOLD_BRIGHT, 6, 70.0)
+		AudioMgr.play_sfx("hit_crit", -6.0, 0.08)
+	else:
+		_spawn_burst(target.pos, Color("#24292d"), 3, 42.0)
+		AudioMgr.play_sfx("hit_light", -11.0, 0.10)
+
+	if source != null:
+		var push: Vector2 = (target.pos - source.pos).normalized() * (6.5 if is_crit else 3.5)
+		target.knock = push
+		if source.team == "ally" and _ally_stats_dmg.has(source.unit_id):
+			_ally_stats_dmg[source.unit_id].dmg += int(dmg)
+		elif source.team == "enemy" and _enemy_stats_dmg.has(source.unit_id):
+			_enemy_stats_dmg[source.unit_id].dmg += int(dmg)
+
+	var ft_pos: Vector2 = target.pos + Vector2(randf_range(-18, 18), randf_range(-42, -30))
+	for existing in _canvas.floating_texts:
+		if existing.pos.distance_to(ft_pos) < 28.0:
+			ft_pos += Vector2(randf_range(-18, 18), -20.0)
+	if _canvas.floating_texts.size() >= 14:
+		_canvas.floating_texts.pop_front()
+	_canvas.floating_texts.append({
+		"pos": ft_pos,
+		"vx": randf_range(-32.0, 32.0), "vy": -76.0 if is_crit else -56.0,
+		"text": ("%d 侧背!" % int(dmg) if is_flank else ("%d!" % int(dmg) if is_crit else "%d" % int(dmg))),
+		"age": 0.0, "life": 0.78,
+		"color": Color("#ffe885") if is_crit else (Color("#ff8d80") if target.team == "ally" else Color("#fff6e5")),
+		"size": 19 if is_crit else 15
+	})
+
+	if target.hp <= 0:
+		target.hp = 0
+		target.alive = false
+		_canvas.dead_ghosts.append({"pos": target.pos, "role_key": "leader" if target.is_leader else target.unit_id, "is_boss": target.role == "boss", "age": 0.0, "life": 0.45})
+		_spawn_burst(target.pos, Color("#1b1f24"), 10, 65.0)
+		_canvas.add_trauma(0.18)
+		AudioMgr.play_sfx("unit_death", -7.0, 0.08)
+		if target.team == "ally":
+			if not target.is_leader:
+				_ally_losses_by_uid[target.unit_id] = int(_ally_losses_by_uid.get(target.unit_id, 0)) + 1
+			_ally_heart = maxf(0.0, _ally_heart - 4.0)
+			if _ally_stats_dmg.has(target.unit_id):
+				_ally_stats_dmg[target.unit_id].losses += 1
+		else:
+			_enemy_kills += 1
+			_mana = minf(100.0, _mana + 8.0)
+			if is_flank:
+				_flank_kills += 1
+			_enemy_evil = maxf(0.0, _enemy_evil - 6.0)
+			if _enemy_stats_dmg.has(target.unit_id):
+				_enemy_stats_dmg[target.unit_id].losses += 1
+			_push_log("斩杀敌修：%s 阵亡！" % target.name)
+
+func _step_vfx(delta: float) -> void:
+	for pt in _canvas.particles:
+		pt.pos += pt.vel * delta
+		pt.vel *= (1.0 - minf(1.0, delta * 4.5))
+	for ft in _canvas.floating_texts:
+		ft.pos.x += float(ft.get("vx", 0.0)) * delta
+		ft.pos.y += float(ft.get("vy", -28.0)) * delta
+		ft.vy = float(ft.get("vy", -28.0)) + 145.0 * delta
+
+	for list in [
+		_canvas.projectiles, _canvas.ripples, _canvas.floating_texts,
+		_canvas.dead_ghosts, _canvas.sky_swords, _canvas.slashes,
+		_canvas.particles, _canvas.telegraphs, _canvas.edict_fx
+	]:
+		for i in range(list.size() - 1, -1, -1):
+			list[i].age += delta
+			if list[i].age >= list[i].life:
+				list.remove_at(i)
+
+func _update_hud_numbers(delta: float = 0.016) -> void:
+	var a_cnt := _get_alive_team("ally").size()
+	var e_cnt := _get_alive_team("enemy").size()
+	_count_lbl.text = "%d | %d" % [a_cnt, e_cnt]
+	_ally_heart_lbl.text = "道心 %d" % int(_ally_heart)
+	_enemy_evil_lbl.text = "妖煞 %d" % int(_enemy_evil)
+	_ally_bar.value = lerpf(_ally_bar.value, _ally_heart, minf(1.0, delta * 8.0))
+	_enemy_bar.value = lerpf(_enemy_bar.value, _enemy_evil, minf(1.0, delta * 8.0))
+	_mana_lbl.text = "宗门灵力 %d / 100" % int(_mana)
+	_mana_bar.value = lerpf(_mana_bar.value, _mana, minf(1.0, delta * 10.0))
+
+	for uid in _squad_cards:
+		var alive_n := 0
+		var total_hp := 0.0
+		var max_hp := 0.0
+		for u in _canvas.units:
+			if u.team == "ally" and u.unit_id == uid:
+				max_hp += float(u.max_hp)
+				if u.alive:
+					alive_n += 1
+					total_hp += float(u.hp)
+		var pct := int((total_hp / maxf(1.0, max_hp)) * 100.0)
+		var btn: Button = _squad_cards[uid]
+		btn.text = "%s %d名\n气血 %d%%" % [GameState.UNIT_DEFS[uid].name, alive_n, pct]
+
+func _finish_battle(won: bool) -> void:
+	_set_phase("ended")
+	AudioMgr.play_sfx("victory" if won else "defeat", -4.0, 0.0)
+	var rewards := GameState.gain_battle_rewards(won, _enemy_group, _ally_losses_by_uid, _enemy_kills)
+	_show_summary_modal(won, rewards)
+
+func _show_summary_modal(won: bool, rewards: Dictionary) -> void:
+	var dim := ColorRect.new()
+	dim.color = Color(0.05, 0.06, 0.07, 0.86)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(dim)
+
+	var panel := PanelContainer.new()
+	panel.position = Vector2(120, 68)
+	panel.size = Vector2(1040, 584)
+	InkTheme.apply_ink_panel(panel, 18.0)
+	dim.add_child(panel)
+	InkTheme.animate_modal_open(panel, dim)
+
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	panel.add_child(v)
+
+	var head := HBoxContainer.new()
+	v.add_child(head)
+	var title := Label.new()
+	title.text = "战果详报 %s" % ("大获全胜" if won else "暂退重整")
+	title.add_theme_font_size_override("font_size", 24)
+	title.add_theme_color_override("font_color", InkTheme.GOLD_BRIGHT if won else InkTheme.CINNABAR)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(title)
+	var loot := Label.new()
+	loot.text = "灵石 %d (+%d)  |  修为灵气 +%d" % [GameState.spirit_stones, rewards.stones, rewards.qi]
+	loot.add_theme_color_override("font_color", InkTheme.JADE_LIGHT)
+	head.add_child(loot)
+
+	var info := PanelContainer.new()
+	InkTheme.apply_paper_panel(info, 12.0)
+	v.add_child(info)
+	var ilbl := Label.new()
+	ilbl.add_theme_color_override("font_color", InkTheme.INK_DARK)
+	ilbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0))
+	var loot_names: Array[String] = []
+	for lid in rewards.loot:
+		if GameState.ITEM_DEFS.has(lid):
+			loot_names.append(GameState.ITEM_DEFS[lid].name)
+	ilbl.text = (
+		"修为灵气 +%d  |  弟子历练 +%d/人  |  声望 +%d  |  侧背击破 %d\n"
+		+ "战损统计：击溃敌修 %d  我方阵亡 %d  抢救重伤 %d 名\n"
+		+ "缴获法宝灵材：%s"
+	) % [rewards.qi, rewards.squad_xp, rewards.rep, _flank_kills, rewards.kills, rewards.dead, rewards.rescued,
+		("、".join(loot_names) if not loot_names.is_empty() else "无")]
+	info.add_child(ilbl)
+
+	var cols := HBoxContainer.new()
+	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	cols.add_theme_constant_override("separation", 12)
+	v.add_child(cols)
+
+	for side in [["我方战损与战功", _ally_stats_dmg], ["敌方战损与击溃", _enemy_stats_dmg]]:
+		var box := PanelContainer.new()
+		box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cols.add_child(box)
+		var bv := VBoxContainer.new()
+		box.add_child(bv)
+		var bt := Label.new()
+		bt.text = side[0]
+		bt.add_theme_color_override("font_color", InkTheme.GOLD)
+		bv.add_child(bt)
+		for k in side[1]:
+			var st: Dictionary = side[1][k]
+			var row := Label.new()
+			row.text = "%-10s  参战 %d  阵亡 %d  总伤害 %d" % [st.name, st.total, st.losses, st.dmg]
+			bv.add_child(row)
+
+	var bot_row := HBoxContainer.new()
+	bot_row.alignment = BoxContainer.ALIGNMENT_END
+	v.add_child(bot_row)
+	var done_btn := Button.new()
+	done_btn.text = "全收战利并返归九州"
+	done_btn.custom_minimum_size = Vector2(240, 44)
+	InkTheme.apply_button_variant(done_btn, "gold")
+	InkTheme.bind_button_juice(done_btn)
+	done_btn.pressed.connect(func():
+		for lid in rewards.loot:
+			GameState.add_item(lid, 1)
+		battle_finished.emit()
+	)
+	bot_row.add_child(done_btn)

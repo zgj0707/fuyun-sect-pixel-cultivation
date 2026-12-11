@@ -1,0 +1,710 @@
+extends Control
+## 九州仙域大地图（单条青墨玉简HUD、4大核心入口、快捷打坐、差异化山门/坊市/灵脉据点）
+
+signal back_to_title
+signal enter_battle(enemy_group: Dictionary)
+
+const EncounterDialogScript = preload("res://scripts/ui/encounter_dialog.gd")
+const ManageModalsScript = preload("res://scripts/ui/manage_modals.gd")
+
+var _top_stats_lbl: Label
+var _pause_btn: Button
+var _s1_btn: Button
+var _s2_btn: Button
+var _camp_btn: Button
+var _log_panel: PanelContainer
+var _log_lbl: Label
+var _modal_layer: Control
+
+var _cam_offset := Vector2.ZERO
+var _cam_zoom: float = 1.0
+var _dragging: bool = false
+var _map_tex: ImageTexture
+var _clouds: Array[Dictionary] = []
+var _encounter_cooldown: float = 0.0
+var _chase_enemy_id: String = ""
+var _pulse_t: float = 0.0
+
+func _ready() -> void:
+	_map_tex = PixelArtGen.get_bg_texture("world_map_scroll")
+	for i in range(7):
+		_clouds.append({
+			"pos": Vector2(randf_range(0, 1800), randf_range(80, 960)),
+			"w": randf_range(160, 290), "spd": randf_range(7, 14)
+		})
+	_cam_offset = Vector2(640, 360) - GameState.world_pos * _cam_zoom
+	_clamp_camera()
+	_build_hud()
+	GameState.state_changed.connect(_refresh_hud)
+	_refresh_hud()
+
+func _exit_tree() -> void:
+	if GameState.state_changed.is_connected(_refresh_hud):
+		GameState.state_changed.disconnect(_refresh_hud)
+
+func _screen_to_world(spos: Vector2) -> Vector2:
+	return (spos - _cam_offset) / _cam_zoom
+
+func _clamp_camera() -> void:
+	var min_x := 1280.0 - 1800.0 * _cam_zoom
+	var min_y := 720.0 - 1100.0 * _cam_zoom
+	_cam_offset.x = clampf(_cam_offset.x, minf(0.0, min_x), 0.0)
+	_cam_offset.y = clampf(_cam_offset.y, minf(0.0, min_y), 0.0)
+
+func _unhandled_input(event: InputEvent) -> void:
+	if _modal_layer.get_child_count() > 0:
+		return
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_SPACE:
+			GameState.world_paused = not GameState.world_paused
+			_refresh_hud()
+		elif event.keycode == KEY_H:
+			_cam_zoom = 1.0
+			_cam_offset = Vector2(640, 360) - GameState.world_pos
+			_clamp_camera()
+			_log_lbl.text = "神识归位至当前队伍所在。"
+
+func _process(delta: float) -> void:
+	_encounter_cooldown = maxf(0.0, _encounter_cooldown - delta)
+	_pulse_t += delta
+	if _modal_layer.get_child_count() == 0:
+		var pan := Vector2.ZERO
+		if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP): pan.y += 1.0
+		if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN): pan.y -= 1.0
+		if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT): pan.x += 1.0
+		if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT): pan.x -= 1.0
+		if pan != Vector2.ZERO:
+			_cam_offset += pan.normalized() * 420.0 * delta
+			_clamp_camera()
+	for c in _clouds:
+		c.pos.x += c.spd * delta
+		if c.pos.x > 1840.0:
+			c.pos.x = -c.w
+	if _log_panel != null:
+		_log_panel.visible = (_modal_layer.get_child_count() == 0)
+	if not GameState.world_paused and _modal_layer.get_child_count() == 0:
+		if GameState.camping_minutes > 0.0:
+			GameState.advance_time(delta * 36.0 * GameState.world_speed)
+		else:
+			if _chase_enemy_id != "":
+				for ce in GameState.world_enemies:
+					if ce.id == _chase_enemy_id:
+						GameState.world_target = ce.pos
+						break
+			var spd := 95.0 * (1.0 + float(GameState.destiny.get("speed_bonus", 0.0)) + float(GameState.spirit_root.get("speed_bonus", 0.0)) + float(GameState.spell_levels.get("vein_master", 0)) * 0.10)
+			spd *= GameState.world_speed
+			var diff := GameState.world_target - GameState.world_pos
+			if diff.length() > 3.0:
+				GameState.world_pos += diff.normalized() * minf(diff.length(), spd * delta)
+			else:
+				GameState.world_pos = GameState.world_target
+			GameState.advance_time(delta * 18.0 * GameState.world_speed)
+
+		for e in GameState.world_enemies:
+			var ang := Time.get_ticks_msec() * 0.0007 + float(e.origin.x)
+			e.pos = e.origin + Vector2(cos(ang), sin(ang * 0.7)) * 28.0
+			if _encounter_cooldown <= 0.0 and GameState.world_pos.distance_to(e.pos) < 34.0:
+				_trigger_encounter(e)
+				break
+	queue_redraw()
+
+func _gui_input(event: InputEvent) -> void:
+	if _modal_layer.get_child_count() > 0:
+		return
+	if event is InputEventMouseButton:
+		if event.button_index == MOUSE_BUTTON_RIGHT or event.button_index == MOUSE_BUTTON_MIDDLE:
+			_dragging = event.pressed
+			return
+		if event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			_cam_zoom = clampf(_cam_zoom * 1.1, 0.72, 1.8)
+			_clamp_camera()
+			return
+		if event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			_cam_zoom = clampf(_cam_zoom / 1.1, 0.72, 1.8)
+			_clamp_camera()
+			return
+		if event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+			if event.position.y < 64 or event.position.y > 640:
+				return
+			var wpos := _screen_to_world(event.position)
+			for s in GameState.settlements:
+				if wpos.distance_to(s.pos) < 44.0:
+					_chase_enemy_id = ""
+					GameState.world_target = s.pos
+					GameState.camping_minutes = 0.0
+					_open_settlement(s)
+					return
+			for e in GameState.world_enemies:
+				if wpos.distance_to(e.pos) < 34.0:
+					_chase_enemy_id = e.id
+					GameState.world_target = e.pos
+					GameState.camping_minutes = 0.0
+					GameState.world_paused = false
+					_refresh_hud()
+					return
+			_chase_enemy_id = ""
+			GameState.world_target = Vector2(clampf(wpos.x, 60, 1740), clampf(wpos.y, 60, 1040))
+			GameState.camping_minutes = 0.0
+			GameState.world_paused = false
+			_refresh_hud()
+	elif event is InputEventMouseMotion and _dragging:
+		_cam_offset += event.relative
+		_clamp_camera()
+
+func _draw_nameplate(font: Font, center_pos: Vector2, text: String, text_col: Color, border_col: Color, font_size: int) -> void:
+	var sz := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
+	var pad_x := 8.0
+	var pad_y := 3.0
+	var half_w := sz.x * 0.5 + pad_x
+	var screen_cx := center_pos.x * _cam_zoom + _cam_offset.x
+	var clamped_sx := clampf(screen_cx, 12.0 + half_w * _cam_zoom, 1268.0 - half_w * _cam_zoom)
+	var cx := (clamped_sx - _cam_offset.x) / _cam_zoom
+	var rect := Rect2(cx - half_w, center_pos.y - sz.y + 1.0 - pad_y, sz.x + pad_x * 2.0, sz.y + pad_y * 2.0)
+	draw_rect(rect, Color(0.08, 0.11, 0.14, 0.88))
+	draw_rect(rect, Color(border_col, 0.80), false, 1.0)
+	draw_string(font, Vector2(cx - sz.x * 0.5, center_pos.y), text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, text_col)
+
+func _draw() -> void:
+	draw_set_transform(_cam_offset, 0.0, Vector2(_cam_zoom, _cam_zoom))
+	if _map_tex != null:
+		draw_texture_rect(_map_tex, Rect2(0, 0, 1800, 1100), false)
+
+	# 神识视野圈与行军/追击虚线
+	var sense_r := 210.0
+	draw_arc(GameState.world_pos, sense_r, 0, TAU, 48, Color("#e3be76", 0.34), 1.5)
+	if GameState.world_pos.distance_to(GameState.world_target) > 6.0:
+		var line_col := Color("#e86354", 0.90) if _chase_enemy_id != "" else Color("#efe6d5", 0.85)
+		draw_dashed_line(GameState.world_pos, GameState.world_target, line_col, 2.4, 8.0)
+		draw_circle(GameState.world_target, 5, InkTheme.CINNABAR if _chase_enemy_id != "" else InkTheme.GOLD)
+
+	var font := ThemeDB.fallback_font
+	for s in GameState.settlements:
+		var p: Vector2 = s.pos
+		var stype := str(s.get("type", ""))
+		var b_key := "map_market_town" if stype in ["market", "city"] else ("map_vein_shrine" if stype == "vein" else "map_sect_gate")
+		var b_tex := PixelArtGen.get_ui_texture(b_key)
+		if b_tex == null:
+			b_tex = PixelArtGen.get_ui_texture("map_sect_gate")
+		if stype == "vein" and bool(GameState.controlled_veins.get(s.id, {}).get("claimed", false)):
+			draw_arc(p, 38.0 + sin(_pulse_t * 2.5) * 3.0, 0, TAU, 32, InkTheme.JADE_LIGHT, 2.0)
+		if b_tex != null:
+			draw_circle(p + Vector2(0, 14), 24, Color(0, 0, 0, 0.28))
+			draw_texture_rect(b_tex, Rect2(p.x - 32, p.y - 36, 64, 64), false)
+		var tag := ""
+		if stype == "vein":
+			tag = " 已护脉" if bool(GameState.controlled_veins.get(s.id, {}).get("claimed", false)) else " 灵脉"
+		_draw_nameplate(font, p + Vector2(0, 44.0), s.name + tag, InkTheme.PAPER, InkTheme.JADE_LIGHT if stype == "vein" else InkTheme.GOLD, 14)
+
+	for e in GameState.world_enemies:
+		var p: Vector2 = e.pos
+		var tex := PixelArtGen.get_cultivator_texture(str(e.role_key))
+		draw_circle(p + Vector2(0, 12), 13, Color(0, 0, 0, 0.35))
+		draw_texture_rect(tex, Rect2(p.x - 18, p.y - 20, 36, 36), false)
+		draw_arc(p, 20, 0, TAU, 20, InkTheme.CINNABAR, 1.6)
+		var threat := GameState.get_threat_label(e)
+		_draw_nameplate(font, p + Vector2(0, -26), "%s %s" % [e.name, threat.text], threat.color, InkTheme.CINNABAR, 13)
+
+	# 主角金色旋转莲台双环 + 精简铭牌
+	var ptex := PixelArtGen.get_cultivator_texture("leader")
+	var glow_r := 25.0 + sin(_pulse_t * 3.0) * 2.5
+	draw_circle(GameState.world_pos, glow_r, Color(0.89, 0.75, 0.45, 0.14))
+	draw_arc(GameState.world_pos, 23.0, _pulse_t * 1.4, _pulse_t * 1.4 + TAU * 0.75, 24, InkTheme.GOLD, 2.0)
+	draw_arc(GameState.world_pos, 19.0, -_pulse_t * 1.8, -_pulse_t * 1.8 + TAU * 0.75, 20, InkTheme.JADE_LIGHT, 1.4)
+	draw_texture_rect(ptex, Rect2(GameState.world_pos.x - 18, GameState.world_pos.y - 20, 36, 36), false)
+	_draw_nameplate(font, GameState.world_pos + Vector2(0, -30), "%s (%d人)" % [GameState.player_name, GameState.get_total_disciples()], InkTheme.GOLD_BRIGHT, InkTheme.GOLD, 13)
+
+	for c in _clouds:
+		draw_rect(Rect2(c.pos.x, c.pos.y, c.w, 20), Color(0.95, 0.93, 0.88, 0.14))
+
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+func _build_hud() -> void:
+	# 顶部单条青墨玉简栏
+	var top_bar := PanelContainer.new()
+	top_bar.position = Vector2(14, 10)
+	top_bar.size = Vector2(980, 44)
+	InkTheme.apply_ink_panel(top_bar, 10.0)
+	add_child(top_bar)
+	_top_stats_lbl = Label.new()
+	_top_stats_lbl.add_theme_font_size_override("font_size", 14)
+	_top_stats_lbl.add_theme_color_override("font_color", InkTheme.PAPER)
+	top_bar.add_child(_top_stats_lbl)
+
+	# 右上角双印章快捷栏：打坐吐纳 + 玉简菜单
+	var tr_box := HBoxContainer.new()
+	tr_box.position = Vector2(1004, 10)
+	tr_box.size = Vector2(262, 44)
+	tr_box.add_theme_constant_override("separation", 8)
+	add_child(tr_box)
+
+	_camp_btn = Button.new()
+	_camp_btn.text = "打坐吐纳"
+	_camp_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	InkTheme.apply_button_variant(_camp_btn, "primary")
+	InkTheme.bind_button_juice(_camp_btn)
+	_camp_btn.pressed.connect(func():
+		GameState.camping_minutes = 360.0
+		GameState.world_paused = false
+		_log_lbl.text = "已盘膝打坐吐纳，时辰推进中持续疗伤、聚气并稳固道心。"
+		_refresh_hud()
+	)
+	tr_box.add_child(_camp_btn)
+
+	var menu_btn := Button.new()
+	menu_btn.text = "玉简菜单"
+	menu_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	InkTheme.bind_button_juice(menu_btn)
+	menu_btn.pressed.connect(_open_save_menu)
+	tr_box.add_child(menu_btn)
+
+	# 悬浮精简指引条
+	_log_panel = PanelContainer.new()
+	_log_panel.position = Vector2(14, 588)
+	_log_panel.size = Vector2(490, 48)
+	InkTheme.apply_paper_panel(_log_panel, 8.0)
+	add_child(_log_panel)
+	_log_lbl = Label.new()
+	_log_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_log_lbl.add_theme_font_size_override("font_size", 13)
+	_log_lbl.add_theme_color_override("font_color", InkTheme.INK_DARK)
+	_log_lbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0))
+	_log_lbl.text = "左键空地御风行军，点击山门炼丹收徒、坊市购宝领赏、灵脉设阵聚灵"
+	_log_panel.add_child(_log_lbl)
+
+	# 左下角 4 大核心玉简入口：法宝 / 功法 / 宗门 / 仙途
+	var bot_left := HBoxContainer.new()
+	bot_left.position = Vector2(14, 646)
+	bot_left.add_theme_constant_override("separation", 8)
+	add_child(bot_left)
+
+	for spec in [
+		["法宝", "items", "sword"],
+		["功法", "spells", "lotus"],
+		["宗门", "sect", "array"],
+		["仙途", "quests", "talisman"]
+	]:
+		var b := Button.new()
+		b.text = spec[0]
+		b.icon = PixelArtGen.get_icon_texture(spec[2])
+		b.custom_minimum_size = Vector2(104, 56)
+		b.add_theme_font_size_override("font_size", 16)
+		InkTheme.bind_button_juice(b)
+		b.pressed.connect(_open_manage_modal.bind(spec[1]))
+		bot_left.add_child(b)
+
+	# 右下角紧凑时辰控制条
+	var bot_right := HBoxContainer.new()
+	bot_right.position = Vector2(944, 648)
+	bot_right.add_theme_constant_override("separation", 6)
+	add_child(bot_right)
+
+	_pause_btn = Button.new()
+	_pause_btn.custom_minimum_size = Vector2(84, 52)
+	InkTheme.bind_button_juice(_pause_btn)
+	_pause_btn.pressed.connect(func(): GameState.world_paused = not GameState.world_paused; _refresh_hud())
+	bot_right.add_child(_pause_btn)
+
+	_s1_btn = Button.new()
+	_s1_btn.text = "1X"
+	_s1_btn.custom_minimum_size = Vector2(54, 52)
+	InkTheme.bind_button_juice(_s1_btn)
+	_s1_btn.pressed.connect(func(): GameState.world_speed = 1.0; GameState.world_paused = false; _refresh_hud())
+	bot_right.add_child(_s1_btn)
+
+	_s2_btn = Button.new()
+	_s2_btn.text = "2X"
+	_s2_btn.custom_minimum_size = Vector2(54, 52)
+	InkTheme.bind_button_juice(_s2_btn)
+	_s2_btn.pressed.connect(func(): GameState.world_speed = 2.0; GameState.world_paused = false; _refresh_hud())
+	bot_right.add_child(_s2_btn)
+
+	var home_btn := Button.new()
+	home_btn.text = "归位"
+	home_btn.custom_minimum_size = Vector2(68, 52)
+	InkTheme.bind_button_juice(home_btn)
+	home_btn.pressed.connect(func():
+		_cam_zoom = 1.0
+		_cam_offset = Vector2(640, 360) - GameState.world_pos
+		_clamp_camera()
+		_log_lbl.text = "神识归位至当前队伍所在。"
+	)
+	bot_right.add_child(home_btn)
+
+	_modal_layer = Control.new()
+	_modal_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_modal_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_modal_layer)
+
+func _refresh_hud() -> void:
+	var status := "暂停"
+	if not GameState.world_paused:
+		status = ("打坐 余%d分" % int(GameState.camping_minutes)) if GameState.camping_minutes > 0.0 else "行军"
+	var w_cnt := GameState.get_total_wounded()
+	var w_str := ("(+%d伤)" % w_cnt) if w_cnt > 0 else ""
+	var realm := GameState.get_realm_info()
+	var dh := GameState.get_dao_heart_buff()
+	_top_stats_lbl.text = "%s (%s)  |  灵石 %d  |  弟子 %d%s  |  道心 %d(%s)  |  修为 %d/%d  |  第%d劫 %s  |  %s" % [
+		GameState.player_name, realm.name, GameState.spirit_stones,
+		GameState.get_total_disciples(), w_str,
+		GameState.dao_heart, dh.label,
+		GameState.cultivation_qi, int(realm.req_qi),
+		GameState.world_wave, GameState.format_calendar().substr(4), status
+	]
+	_pause_btn.text = "▶继续" if GameState.world_paused else "⏸暂停"
+	InkTheme.apply_button_variant(_s1_btn, "primary" if GameState.world_speed < 1.5 and not GameState.world_paused else "default")
+	InkTheme.apply_button_variant(_s2_btn, "primary" if GameState.world_speed >= 1.5 and not GameState.world_paused else "default")
+
+func _trigger_encounter(enemy_group: Dictionary) -> void:
+	GameState.world_paused = true
+	_refresh_hud()
+	var dlg := Control.new()
+	dlg.set_script(EncounterDialogScript)
+	dlg.setup(enemy_group)
+	dlg.start_battle.connect(func(eg): enter_battle.emit(eg))
+	dlg.retreat_encounter.connect(func():
+		_encounter_cooldown = 3.0
+		GameState.world_target = GameState.world_pos + Vector2(-50, 25)
+		_log_lbl.text = "催动遁法暂避锋芒，脱离了敌修警戒。"
+	)
+	_modal_layer.add_child(dlg)
+
+func _open_manage_modal(tab: String) -> void:
+	GameState.world_paused = true
+	_refresh_hud()
+	var modal := Control.new()
+	modal.set_script(ManageModalsScript)
+	modal.open_tab(tab)
+	_modal_layer.add_child(modal)
+
+func _open_save_menu() -> void:
+	GameState.world_paused = true
+	_refresh_hud()
+	var dim := ColorRect.new()
+	dim.color = Color(0.05, 0.06, 0.07, 0.78)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_modal_layer.add_child(dim)
+	var p := PanelContainer.new()
+	p.position = Vector2(320, 150)
+	p.size = Vector2(640, 410)
+	InkTheme.apply_ink_panel(p, 18.0)
+	dim.add_child(p)
+	InkTheme.animate_modal_open(p, dim)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	p.add_child(v)
+	var t := Label.new()
+	t.text = "宗门菜单 玉简刻印存档"
+	t.add_theme_font_size_override("font_size", 22)
+	t.add_theme_color_override("font_color", InkTheme.GOLD)
+	v.add_child(t)
+	var msg := Label.new()
+	msg.add_theme_color_override("font_color", InkTheme.JADE_LIGHT)
+	v.add_child(msg)
+
+	for sl in [1, 2, 3]:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		v.add_child(row)
+		var lbl := Label.new()
+		lbl.text = "玉简 %d：%s" % [sl, GameState.get_save_summary(sl)]
+		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(lbl)
+		var sb := Button.new()
+		sb.text = "刻印保存"
+		InkTheme.apply_button_variant(sb, "primary")
+		sb.pressed.connect(func():
+			if GameState.save_to_slot(sl):
+				msg.text = "已刻印至玉简 %d！" % sl
+				lbl.text = "玉简 %d：%s" % [sl, GameState.get_save_summary(sl)]
+		)
+		row.add_child(sb)
+
+	var bot := HBoxContainer.new()
+	bot.add_theme_constant_override("separation", 12)
+	v.add_child(bot)
+	var back_m := Button.new()
+	back_m.text = "返回主菜单"
+	InkTheme.apply_button_variant(back_m, "danger")
+	back_m.pressed.connect(func(): back_to_title.emit())
+	bot.add_child(back_m)
+	var cls := Button.new()
+	cls.text = "继续行军"
+	cls.pressed.connect(func(): dim.queue_free())
+	bot.add_child(cls)
+
+func _count_item(iid: String) -> int:
+	for en in GameState.inventory:
+		if en.item_id == iid:
+			return int(en.count)
+	return 0
+
+func _open_settlement(s: Dictionary, initial_tab: String = "") -> void:
+	GameState.world_paused = true
+	_refresh_hud()
+	var wrap := ColorRect.new()
+	wrap.color = Color(0.05, 0.06, 0.07, 0.78)
+	wrap.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_modal_layer.add_child(wrap)
+
+	var panel := PanelContainer.new()
+	panel.position = Vector2(200, 90)
+	panel.size = Vector2(880, 530)
+	InkTheme.apply_ink_panel(panel, 18.0)
+	wrap.add_child(panel)
+	InkTheme.animate_modal_open(panel, wrap)
+
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	panel.add_child(v)
+
+	var top_h := HBoxContainer.new()
+	v.add_child(top_h)
+	var t := Label.new()
+	t.text = s.name
+	t.add_theme_font_size_override("font_size", 22)
+	t.add_theme_color_override("font_color", InkTheme.GOLD_BRIGHT)
+	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_h.add_child(t)
+	var cls := Button.new()
+	cls.text = "离开"
+	cls.custom_minimum_size = Vector2(100, 38)
+	InkTheme.apply_button_variant(cls, "gold")
+	cls.pressed.connect(func(): wrap.queue_free())
+	top_h.add_child(cls)
+
+	var desc := Label.new()
+	desc.text = s.desc
+	desc.add_theme_color_override("font_color", InkTheme.PAPER_DIM)
+	v.add_child(desc)
+
+	var msg := Label.new()
+	msg.add_theme_color_override("font_color", InkTheme.JADE_LIGHT)
+	v.add_child(msg)
+
+	var stype := str(s.get("type", "market"))
+	var tab_specs := []
+	if stype == "sect":
+		tab_specs = [["收徒堂", "recruit"], ["炼丹房", "alchemy"], ["护山灵泉", "spring"]]
+	elif stype == "vein":
+		tab_specs = [["护脉聚灵", "vein"]]
+	else:
+		tab_specs = [["珍宝阁", "market"], ["除魔悬赏榜", "bounty"]]
+
+	var tabs := HBoxContainer.new()
+	tabs.add_theme_constant_override("separation", 8)
+	v.add_child(tabs)
+	var content := VBoxContainer.new()
+	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	content.add_theme_constant_override("separation", 8)
+	v.add_child(content)
+
+	var tab_btns := {}
+	var render_tab_ref := [Callable()]
+	var render_tab := func(tab_id: String) -> void:
+		for k in tab_btns:
+			InkTheme.apply_button_variant(tab_btns[k], "gold" if k == tab_id else "default")
+		for c in content.get_children():
+			c.queue_free()
+		var discount := 1.0 - float(GameState.destiny.get("recruit_discount", 0.0))
+		var hire_cost := int(35 * discount)
+		match tab_id:
+			"recruit":
+				var b1 := Button.new()
+				b1.text = "招收外门弟子 (+2名 %d灵石)" % (hire_cost * 2)
+				b1.custom_minimum_size = Vector2(0, 46)
+				InkTheme.bind_button_juice(b1)
+				b1.pressed.connect(func():
+					if GameState.spirit_stones >= hire_cost * 2:
+						GameState.spirit_stones -= hire_cost * 2
+						GameState.add_disciple("outer_disciple", 2)
+						GameState.quests.recruit_10 = true
+						msg.text = "成功招收 2 名外门弟子！"
+					else:
+						msg.text = "灵石不足！"
+				)
+				content.add_child(b1)
+				var b2 := Button.new()
+				b2.text = "特招内门剑修 (+1名 %d灵石 需声望10)" % int(85 * discount)
+				b2.custom_minimum_size = Vector2(0, 46)
+				b2.disabled = GameState.reputation < 10
+				InkTheme.bind_button_juice(b2)
+				b2.pressed.connect(func():
+					var c := int(85 * discount)
+					if GameState.spirit_stones >= c:
+						GameState.spirit_stones -= c
+						GameState.add_disciple("inner_sword", 1)
+						msg.text = "迎入 1 名内门剑修！"
+				)
+				content.add_child(b2)
+			"alchemy":
+				var head_al := Label.new()
+				head_al.text = "炼成后存入乾坤袋服用  |  灵材：九叶灵草×%d  妖狼利齿×%d  凝煞丹核×%d" % [
+					_count_item("spirit_herb"), _count_item("wolf_fang"), _count_item("blood_core")
+				]
+				head_al.add_theme_color_override("font_color", InkTheme.GOLD_BRIGHT)
+				content.add_child(head_al)
+				for rec in GameState.ALCHEMY_RECIPES:
+					var row := PanelContainer.new()
+					InkTheme.apply_paper_panel(row, 10.0)
+					content.add_child(row)
+					var rh := HBoxContainer.new()
+					rh.add_theme_constant_override("separation", 12)
+					row.add_child(rh)
+					var ico := TextureRect.new()
+					ico.custom_minimum_size = Vector2(40, 40)
+					ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+					var pill_icon := str(GameState.ITEM_DEFS.get(rec.id, {}).get("icon", "pill"))
+					ico.texture = PixelArtGen.get_icon_texture(pill_icon)
+					rh.add_child(ico)
+					var have_mat := _count_item(rec.mat_id)
+					var need_mat := int(rec.mat_cnt)
+					var cost_st := int(rec.stone_cost)
+					var mat_name: String = GameState.ITEM_DEFS[rec.mat_id].name
+					var rl := Label.new()
+					rl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+					rl.add_theme_color_override("font_color", InkTheme.INK_DARK)
+					rl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0))
+					rl.text = "【%s】%s\n消耗：%s %d/%d + %d 灵石" % [
+						rec.name, rec.desc, mat_name, have_mat, need_mat, cost_st
+					]
+					rh.add_child(rl)
+					var cb := Button.new()
+					var can_craft := (have_mat >= need_mat and GameState.spirit_stones >= cost_st)
+					cb.text = "开炉炼丹" if can_craft else ("缺少" + mat_name if have_mat < need_mat else "灵石不足")
+					cb.disabled = not can_craft
+					cb.custom_minimum_size = Vector2(138, 42)
+					InkTheme.apply_button_variant(cb, "primary" if can_craft else "default")
+					InkTheme.bind_button_juice(cb)
+					cb.pressed.connect(func():
+						msg.text = GameState.craft_alchemy(rec.id)
+						render_tab_ref[0].call("alchemy")
+					)
+					rh.add_child(cb)
+			"spring":
+				var w := GameState.get_total_wounded()
+				var hl := Label.new()
+				hl.text = "当前重伤弟子：%d 名   宗门道心：%d / 100" % [w, GameState.dao_heart]
+				content.add_child(hl)
+				var hb := Button.new()
+				hb.text = "沐浴护山灵泉 (30灵石 治愈全部重伤弟子，道心 +10)"
+				hb.custom_minimum_size = Vector2(0, 48)
+				InkTheme.apply_button_variant(hb, "primary")
+				InkTheme.bind_button_juice(hb)
+				hb.pressed.connect(func():
+					if GameState.spirit_stones >= 30:
+						GameState.spirit_stones -= 30
+						var cured := GameState.heal_wounded(99)
+						GameState.dao_heart = mini(100, GameState.dao_heart + 10)
+						msg.text = "灵泉沐浴完毕，治愈 %d 名伤员，道心 +10！" % cured
+						render_tab_ref[0].call("spring")
+					else:
+						msg.text = "灵石不足！"
+				)
+				content.add_child(hb)
+			"vein":
+				var vstate: Dictionary = GameState.controlled_veins.get(s.id, {"claimed": false, "stored_stones": 0, "stored_qi": 0})
+				var cleared := GameState.is_vein_clear()
+				var claimed := bool(vstate.get("claimed", false))
+				var vinfo := Label.new()
+				vinfo.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				if not cleared:
+					vinfo.text = "落霞灵脉灵气驳杂，黑风岭妖狼仍在附近盘踞。清剿妖狼后方可设下护脉符阵！"
+				elif not claimed:
+					vinfo.text = "外围妖狼已除！可消耗 80 灵石设下护脉符阵，此后每日自动聚灵产出灵石与修为灵气。"
+				else:
+					vinfo.text = "护脉符阵运转中！当前已积蓄：灵石 %d，修为灵气 %d。" % [int(vstate.get("stored_stones", 0)), int(vstate.get("stored_qi", 0))]
+				content.add_child(vinfo)
+				var vb := Button.new()
+				vb.custom_minimum_size = Vector2(0, 48)
+				InkTheme.apply_button_variant(vb, "gold" if cleared else "danger")
+				InkTheme.bind_button_juice(vb)
+				if not cleared:
+					vb.text = "追击清剿黑风岭妖狼"
+					vb.pressed.connect(func():
+						_chase_enemy_id = "e1"
+						GameState.world_paused = false
+						wrap.queue_free()
+					)
+				else:
+					vb.text = "收取灵脉产出" if claimed else "布设护脉符阵 (80灵石)"
+					vb.pressed.connect(func():
+						msg.text = GameState.claim_vein(s.id)
+						render_tab_ref[0].call("vein")
+					)
+				content.add_child(vb)
+			"market":
+				var grid := GridContainer.new()
+				grid.columns = 2
+				grid.add_theme_constant_override("h_separation", 8)
+				grid.add_theme_constant_override("v_separation", 8)
+				content.add_child(grid)
+				for item_id in ["heal_pill", "calm_pill", "qi_pill", "jade_sword", "array_plate", "wind_robe", "spirit_pet", "fire_talisman"]:
+					var item: Dictionary = GameState.ITEM_DEFS[item_id]
+					var ib := Button.new()
+					ib.text = "%s (%d灵石)" % [item.name, item.price]
+					ib.icon = PixelArtGen.get_icon_texture(item.icon)
+					ib.custom_minimum_size = Vector2(400, 42)
+					InkTheme.bind_button_juice(ib)
+					ib.pressed.connect(func():
+						if GameState.spirit_stones >= item.price:
+							GameState.spirit_stones -= item.price
+							GameState.add_item(item_id, 1)
+							msg.text = "已购入【%s】放入乾坤袋！" % item.name
+						else:
+							msg.text = "灵石不足！"
+					)
+					grid.add_child(ib)
+				for mid in ["spirit_herb", "wolf_fang", "blood_core"]:
+					var cnt := _count_item(mid)
+					if cnt > 0:
+						var mdef: Dictionary = GameState.ITEM_DEFS[mid]
+						var sb := Button.new()
+						sb.text = "出售多余【%s】×%d (+%d灵石)" % [mdef.name, cnt, cnt * int(mdef.price)]
+						InkTheme.apply_button_variant(sb, "gold")
+						sb.pressed.connect(func():
+							GameState.remove_item(mid, cnt)
+							GameState.spirit_stones += cnt * int(mdef.price)
+							msg.text = "售出灵材，获灵石 +%d！" % (cnt * int(mdef.price))
+							render_tab_ref[0].call("market")
+						)
+						content.add_child(sb)
+			"bounty":
+				for b in GameState.bounties:
+					var brow := HBoxContainer.new()
+					content.add_child(brow)
+					var bl := Label.new()
+					bl.text = "%s（赏金 %d灵石 声望+%d）" % [b.title, b.reward, b.rep]
+					bl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+					brow.add_child(bl)
+					var bb := Button.new()
+					if b.done and b.accepted:
+						bb.text = "交付领赏"
+						InkTheme.apply_button_variant(bb, "gold")
+						bb.pressed.connect(func():
+							b.accepted = false
+							var mult := 1.2 if GameState.destiny.id == "qingyun" else 1.0
+							GameState.spirit_stones += int(float(b.reward) * mult)
+							GameState.reputation += int(float(b.rep) * mult)
+							msg.text = "悬赏交付！获赏金 %d 灵石！" % int(float(b.reward) * mult)
+							render_tab_ref[0].call("bounty")
+						)
+					elif b.accepted:
+						bb.text = "已接取 讨伐中"
+						bb.disabled = true
+					else:
+						bb.text = "接取悬赏"
+						InkTheme.apply_button_variant(bb, "primary")
+						bb.pressed.connect(func(): b.accepted = true; msg.text = "已接下【%s】！" % b.title; render_tab_ref[0].call("bounty"))
+					brow.add_child(bb)
+
+	render_tab_ref[0] = render_tab
+	for tspec in tab_specs:
+		var tb := Button.new()
+		tb.text = tspec[0]
+		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tb.pressed.connect(render_tab.bind(tspec[1]))
+		tab_btns[tspec[1]] = tb
+		tabs.add_child(tb)
+
+	var first_tab := initial_tab if initial_tab != "" else str(tab_specs[0][1])
+	render_tab.call(first_tab)

@@ -1,70 +1,18 @@
-# Build artifacts & runtime state
-.build/
-dist/
-.cli/
-logs/
-*.log
-logs/.nfs*
-.sce/logs/
-.sce/build/build_steps/__pycache__/
+# Godot 4 ignores
+godot_project/.godot/
+.godot/
+*.translation
+*.import
 
-# Temp & swap files
-.tmp/
-*.crswap
-.org.chromium.Chromium.??????
+# OS / Temp
+*.tmp
 .DS_Store
+Thumbs.db
 
-# OSS util
-.ossutil_checkpoint/
-ossutil_output/
-
-# Editor / IDE / agent configs
-.vscode/
-.cursor/
-.codex/
-.gemini/
-.claude/
-.emmylua/
-.installer/
-.maker/
-
-# Maker engine assets & agent files (provided by ai-dev-kit, not user source)
-engine-docs/
-examples/
-lua-tools/
-schemas/
-skills/
-templates/
-tools/
-urhox-libs/
-AGENTS.md
-CLAUDE.md
-
-# Platform resource aliases
-/.emmylua
-/engine-docs
-/editor-docs
-/plugin-docs
-/examples
-/lua-tools
-/schemas
-/templates
-/tools
-/urhox-libs
-/_uploads
-/_outputs
-/dist
-/.build
-/.project/Build
-/.godot
-/game_material
-/.tmp
-/.cache
-/.cli
-/logs
-/.agent
-/.agents
-/.claude
-/.codex
-/.opencode
-**/.pack-write-*
+# Reference media & runtime logs
+*.mp4
+logs/
+godot_project/logs/
+docs/benchmark/frames/
+__pycache__/
+*.pyc

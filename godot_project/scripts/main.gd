@@ -1,0 +1,67 @@
+extends Control
+## 全局主界面路由：主菜单 <-> 六步启程 <-> 九州仙域大地图 <-> 实时阵法斗法（含水墨像素过场）
+
+const TitleScreenScript = preload("res://scripts/ui/title_screen.gd")
+const CreationScreenScript = preload("res://scripts/ui/creation_screen.gd")
+const WorldMapScreenScript = preload("res://scripts/world/world_map_screen.gd")
+const BattleScreenScript = preload("res://scripts/battle/battle_screen.gd")
+const LoadingOverlayScript = preload("res://scripts/ui/loading_overlay.gd")
+
+var _current_view: Control = null
+
+func _ready() -> void:
+	theme = InkTheme.theme
+	show_title()
+
+func _swap_view(script_res: GDScript, pre_add_setup: Callable = Callable(), post_add_setup: Callable = Callable()) -> void:
+	if _current_view and is_instance_valid(_current_view):
+		_current_view.queue_free()
+	var view := Control.new()
+	view.set_script(script_res)
+	view.set_anchors_preset(Control.PRESET_FULL_RECT)
+	if pre_add_setup.is_valid():
+		pre_add_setup.call(view)
+	add_child(view)
+	_current_view = view
+	if post_add_setup.is_valid():
+		post_add_setup.call(view)
+
+func show_title() -> void:
+	_swap_view(TitleScreenScript, Callable(), func(v: Control) -> void:
+		v.start_new_game.connect(show_creation)
+		v.continue_game.connect(func(): show_world_map(true))
+	)
+
+func show_creation() -> void:
+	_swap_view(CreationScreenScript, Callable(), func(v: Control) -> void:
+		v.back_to_title.connect(show_title)
+		v.creation_completed.connect(func(): show_world_map(true))
+	)
+
+func show_world_map(with_loading: bool = false) -> void:
+	if with_loading:
+		var ov := Control.new()
+		ov.set_script(LoadingOverlayScript)
+		add_child(ov)
+		ov.show_loading("bg_loading_map", "展开九州行军图", "正在凝聚神识，推演灵脉与宗门动态……", 0.55)
+	_swap_view(WorldMapScreenScript, Callable(), func(v: Control) -> void:
+		v.back_to_title.connect(show_title)
+		v.enter_battle.connect(show_battle)
+	)
+	for c in get_children():
+		if c.get_script() == LoadingOverlayScript:
+			c.move_to_front()
+
+func show_battle(enemy_group: Dictionary) -> void:
+	var ov := Control.new()
+	ov.set_script(LoadingOverlayScript)
+	add_child(ov)
+	ov.show_loading("bg_loading_battle", "开赴斗法战场", "正在列阵集结弟子，布设水墨山门战阵……", 0.55)
+	_swap_view(
+		BattleScreenScript,
+		func(v: Control) -> void: v.setup_encounter(enemy_group),
+		func(v: Control) -> void: v.battle_finished.connect(func(): show_world_map(false))
+	)
+	for c in get_children():
+		if c.get_script() == LoadingOverlayScript:
+			c.move_to_front()
