@@ -179,8 +179,10 @@ def main():
             process_character(f, dst, 64, 24)
         elif name.startswith("unit_"):
             process_character(f, dst, 32, 22)
+        elif name.startswith("ui_"):
+            continue
         elif name.startswith("icon_"):
-            process_character(f, dst, 24, 20)
+            process_character(f, dst, 24, 40)
         else:
             process_character(f, dst, 32, 24)
         print("PIXELIZED:", dst)

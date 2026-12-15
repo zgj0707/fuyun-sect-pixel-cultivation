@@ -6,6 +6,7 @@ const CreationScreenScript = preload("res://scripts/ui/creation_screen.gd")
 const WorldMapScreenScript = preload("res://scripts/world/world_map_screen.gd")
 const BattleScreenScript = preload("res://scripts/battle/battle_screen.gd")
 const TowerScreenScript = preload("res://scripts/ui/tower_screen.gd")
+const CityScreenScript = preload("res://scripts/ui/city_screen.gd")
 const LoadingOverlayScript = preload("res://scripts/ui/loading_overlay.gd")
 
 var _current_view: Control = null
@@ -49,6 +50,7 @@ func show_world_map(with_loading: bool = false) -> void:
 		v.back_to_title.connect(show_title)
 		v.enter_battle.connect(func(eg: Dictionary): show_battle(eg, false))
 		v.enter_tower.connect(func(): show_tower(false, true))
+		v.enter_city.connect(show_city)
 		if with_loading and not GameState.has_seen_story("story_prologue"):
 			v.play_story("story_prologue", false)
 	)
@@ -64,6 +66,21 @@ func show_tower(returning_from_battle: bool = false, battle_won: bool = true) ->
 			v.back_to_world.connect(func(): show_world_map(false))
 			v.enter_tower_battle.connect(func(eg: Dictionary): show_battle(eg, true))
 	)
+
+func show_city(settlement: Dictionary) -> void:
+	var ov := Control.new()
+	ov.set_script(LoadingOverlayScript)
+	add_child(ov)
+	ov.show_loading("bg_loading_map", "步入【%s】" % str(settlement.get("name", "仙城")), "正在展开城内坊巷与建筑地标……", 0.35)
+	_swap_view(
+		CityScreenScript,
+		func(v: Control) -> void: v.setup_city(settlement),
+		func(v: Control) -> void:
+			v.back_to_world.connect(func(): show_world_map(false))
+	)
+	for c in get_children():
+		if c.get_script() == LoadingOverlayScript:
+			c.move_to_front()
 
 func show_battle(enemy_group: Dictionary, from_tower: bool = false) -> void:
 	var ov := Control.new()

@@ -1098,28 +1098,28 @@ func get_build_resonances() -> Dictionary:
 	var spell_pct := 0.0
 	var mana_pct := 0.0
 	if sw >= 5:
-		tags.append("剑道初成 剑攻+8% 暴击+4%")
+		tags.append("剑道初成 剑修攻击 +8% 暴击率 +4%")
 		atk_pct += 0.08
 		crit_bonus += 0.04
 	if sw >= 9:
-		tags.append("万剑归宗 剑攻再+10% 暴伤+20%")
+		tags.append("万剑归宗 剑修攻击再 +10% 暴击伤害 +20%")
 		atk_pct += 0.10
 	if bd >= 5:
-		tags.append("铜墙铁壁 全军血+10%")
+		tags.append("铜墙铁壁 全军气血 +10%")
 		hp_pct += 0.10
 	if tl >= 5:
-		tags.append("天师雷火 符箓神通+15%")
+		tags.append("天师雷火 符箓神通 +15%")
 		spell_pct += 0.15
 	if ar >= 5:
-		tags.append("八卦周天 回灵+18% 全军血+6%")
+		tags.append("八卦周天 灵力回复 +18% 全军气血 +6%")
 		mana_pct += 0.18
 		hp_pct += 0.06
 	if sw >= 3 and tl >= 3:
-		tags.append("剑符双绝 攻+6% 神通+10%")
+		tags.append("剑符双绝 全军攻击 +6% 符箓神通 +10%")
 		atk_pct += 0.06
 		spell_pct += 0.10
 	if bd >= 3 and ar >= 3:
-		tags.append("阵盾合一 全军血+8%")
+		tags.append("阵盾合一 全军气血 +8%")
 		hp_pct += 0.08
 	return {"tags": tags, "atk_pct": atk_pct, "hp_pct": hp_pct, "crit_bonus": crit_bonus, "spell_pct": spell_pct, "mana_pct": mana_pct}
 
@@ -2089,13 +2089,13 @@ func get_tower_synergies() -> Dictionary:
 	var hp_pct := 0.0
 	var mana_pct := 0.0
 	if int(counts.get("剑道", 0)) >= 2:
-		tags.append("剑魄共鸣 剑攻+12%")
+		tags.append("剑魄共鸣 剑修攻击 +12%")
 		atk_pct += 0.12
 	if int(counts.get("体道", 0)) >= 2:
-		tags.append("金身护塔 全血+15%")
+		tags.append("金身护塔 全军气血 +15%")
 		hp_pct += 0.15
 	if int(counts.get("符道", 0)) >= 2 or int(counts.get("阵道", 0)) >= 2:
-		tags.append("阵符同辉 回灵+20%")
+		tags.append("阵符同辉 灵力回复 +20%")
 		mana_pct += 0.20
 	return {"tags": tags, "atk_pct": atk_pct, "hp_pct": hp_pct, "mana_pct": mana_pct}
 

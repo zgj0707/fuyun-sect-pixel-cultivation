@@ -191,5 +191,19 @@ func _init() -> void:
 	for c in world3._modal_layer.get_children():
 		c.queue_free()
 
+	# 16. v1.6.0 独立城池场景地图 + 建筑地标 + 右侧快捷导航
+	main_scene.show_city(gs.settlements[0])
+	await create_timer(0.8).timeout
+	await _snap("23_city_scene_fuyun.png")
+
+	if not qy_s.is_empty():
+		main_scene.show_city(qy_s)
+		await create_timer(0.8).timeout
+		await _snap("24_city_scene_qingyun.png")
+		var city_qy: Control = main_scene._current_view
+		city_qy._open_facility_modal("sell_market", "灵材行")
+		await create_timer(0.25).timeout
+		await _snap("25_city_market_modal.png")
+
 	print("AUDIT_CAPTURE_DONE")
 	quit()

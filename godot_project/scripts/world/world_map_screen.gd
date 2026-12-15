@@ -4,13 +4,19 @@ extends Control
 signal back_to_title
 signal enter_battle(enemy_group: Dictionary)
 signal enter_tower
+signal enter_city(settlement: Dictionary)
 
 const EncounterDialogScript = preload("res://scripts/ui/encounter_dialog.gd")
 const ManageModalsScript = preload("res://scripts/ui/manage_modals.gd")
 const EventDialogScript = preload("res://scripts/ui/event_dialog.gd")
 const StoryDialogScript = preload("res://scripts/ui/story_dialog.gd")
 
-var _top_stats_lbl: Label
+var _hud_name_lbl: Label
+var _hud_stones_lbl: Label
+var _hud_disc_lbl: Label
+var _hud_heart_lbl: Label
+var _hud_qi_lbl: Label
+var _hud_time_lbl: Label
 var _pause_btn: Button
 var _s1_btn: Button
 var _s2_btn: Button
@@ -31,11 +37,6 @@ var _chase_enemy_id: String = ""
 var _pulse_t: float = 0.0
 var _spirit_orbs: Array[Dictionary] = []
 var _pending_walk_settlement: Dictionary = {}
-var _teleport_timer: float = 0.0
-var _teleport_target_settlement: Dictionary = {}
-var _teleport_banner: PanelContainer
-var _teleport_lbl: Label
-var _teleport_bar: ProgressBar
 
 func _ready() -> void:
 	_map_tex = PixelArtGen.get_bg_texture("world_map_scroll")
@@ -63,8 +64,9 @@ func _exit_tree() -> void:
 		InkTheme.settings_changed.disconnect(_on_settings_changed)
 
 func _on_settings_changed() -> void:
-	if _top_stats_lbl != null:
-		_top_stats_lbl.add_theme_font_size_override("font_size", InkTheme.fs(15))
+	for lb in [_hud_name_lbl, _hud_stones_lbl, _hud_disc_lbl, _hud_heart_lbl, _hud_qi_lbl, _hud_time_lbl]:
+		if lb != null:
+			lb.add_theme_font_size_override("font_size", InkTheme.fs(14))
 	if _log_lbl != null:
 		_log_lbl.add_theme_font_size_override("font_size", InkTheme.fs(14))
 	_refresh_hud()
@@ -114,24 +116,6 @@ func _process(delta: float) -> void:
 			orb.pos.y = 1040.0
 	if _log_panel != null:
 		_log_panel.visible = (_modal_layer.get_child_count() == 0)
-	if _teleport_timer > 0.0:
-		_teleport_timer = maxf(0.0, _teleport_timer - delta)
-		if _teleport_banner != null:
-			_teleport_banner.visible = true
-			_teleport_lbl.text = "灵阵传送【%s】读条中 %.1fs..." % [_teleport_target_settlement.get("name", ""), _teleport_timer]
-			_teleport_bar.value = 5.0 - _teleport_timer
-		if _teleport_timer <= 0.0:
-			if _teleport_banner != null:
-				_teleport_banner.visible = false
-			var ts := _teleport_target_settlement
-			_teleport_target_settlement = {}
-			if not ts.is_empty():
-				GameState.world_pos = ts.pos
-				GameState.world_target = ts.pos
-				_cam_offset = Vector2(640, 360) - GameState.world_pos * _cam_zoom
-				_clamp_camera()
-				AudioMgr.play_sfx("event_chime", -4.0, 0.03)
-				_open_settlement(ts)
 	if not GameState.world_paused and _modal_layer.get_child_count() == 0:
 		if GameState.camping_minutes > 0.0:
 			GameState.advance_time(delta * 36.0 * GameState.world_speed)
@@ -154,7 +138,7 @@ func _process(delta: float) -> void:
 				var arrived_s := _pending_walk_settlement
 				_pending_walk_settlement = {}
 				GameState.world_paused = true
-				_open_settlement(arrived_s)
+				enter_city.emit(arrived_s)
 			GameState.advance_time(delta * 18.0 * GameState.world_speed)
 
 		for e in GameState.world_enemies:
@@ -286,16 +270,29 @@ func _draw() -> void:
 		draw_rect(Rect2(0, 0, 1280, 720), tp.tint)
 
 func _build_hud() -> void:
-	# 顶部单条青墨玉简栏
+	# 顶部带专属图标的青墨玉简资源栏
 	var top_bar := PanelContainer.new()
 	top_bar.position = Vector2(14, 10)
 	top_bar.size = Vector2(980, 44)
 	InkTheme.apply_ink_panel(top_bar, 10.0)
 	add_child(top_bar)
-	_top_stats_lbl = Label.new()
-	_top_stats_lbl.add_theme_font_size_override("font_size", 14)
-	_top_stats_lbl.add_theme_color_override("font_color", InkTheme.PAPER)
-	top_bar.add_child(_top_stats_lbl)
+	var top_h := HBoxContainer.new()
+	top_h.add_theme_constant_override("separation", 12)
+	top_bar.add_child(top_h)
+	_hud_name_lbl = Label.new()
+	_hud_name_lbl.add_theme_font_size_override("font_size", InkTheme.fs(14))
+	_hud_name_lbl.add_theme_color_override("font_color", InkTheme.GOLD_BRIGHT)
+	top_h.add_child(_hud_name_lbl)
+	_hud_stones_lbl = _make_hud_chip(top_h, "stones", InkTheme.GOLD_BRIGHT)
+	_hud_disc_lbl = _make_hud_chip(top_h, "disciple", InkTheme.PAPER)
+	_hud_heart_lbl = _make_hud_chip(top_h, "heart", InkTheme.JADE_LIGHT)
+	_hud_qi_lbl = _make_hud_chip(top_h, "qi", Color("#9cdcf2"))
+	_hud_time_lbl = Label.new()
+	_hud_time_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_hud_time_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_hud_time_lbl.add_theme_font_size_override("font_size", InkTheme.fs(13))
+	_hud_time_lbl.add_theme_color_override("font_color", InkTheme.PAPER)
+	top_h.add_child(_hud_time_lbl)
 
 	# 右上角双印章快捷栏：打坐吐纳 + 玉简菜单
 	var tr_box := HBoxContainer.new()
@@ -416,44 +413,38 @@ func _build_hud() -> void:
 	_modal_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_modal_layer)
 
-	_teleport_banner = PanelContainer.new()
-	_teleport_banner.position = Vector2(450, 560)
-	_teleport_banner.size = Vector2(380, 64)
-	_teleport_banner.visible = false
-	InkTheme.apply_ink_panel(_teleport_banner, 10.0)
-	add_child(_teleport_banner)
-	var tv := VBoxContainer.new()
-	tv.add_theme_constant_override("separation", 4)
-	_teleport_banner.add_child(tv)
-	_teleport_lbl = Label.new()
-	_teleport_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_teleport_lbl.add_theme_color_override("font_color", InkTheme.GOLD_BRIGHT)
-	tv.add_child(_teleport_lbl)
-	_teleport_bar = ProgressBar.new()
-	_teleport_bar.max_value = 5.0
-	_teleport_bar.custom_minimum_size = Vector2(0, 14)
-	_teleport_bar.show_percentage = false
-	InkTheme.style_progress(_teleport_bar, InkTheme.JADE_LIGHT)
-	tv.add_child(_teleport_bar)
+func _make_hud_chip(parent: HBoxContainer, icon_key: String, col: Color) -> Label:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 4)
+	parent.add_child(h)
+	var tr := TextureRect.new()
+	tr.custom_minimum_size = Vector2(20, 20)
+	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tr.texture = PixelArtGen.get_icon_texture(icon_key)
+	h.add_child(tr)
+	var lb := Label.new()
+	lb.add_theme_font_size_override("font_size", InkTheme.fs(14))
+	lb.add_theme_color_override("font_color", col)
+	h.add_child(lb)
+	return lb
 
 func _refresh_hud() -> void:
 	var status := "暂停"
 	if not GameState.world_paused:
 		status = ("打坐 余%d分" % int(GameState.camping_minutes)) if GameState.camping_minutes > 0.0 else "行军"
 	var w_cnt := GameState.get_total_wounded()
-	var w_str := ("(+%d伤)" % w_cnt) if w_cnt > 0 else ""
+	var w_str := (" (重伤%d)" % w_cnt) if w_cnt > 0 else ""
 	var realm := GameState.get_realm_info()
 	var dh := GameState.get_dao_heart_buff()
 	var tp := GameState.get_time_period()
 	var sea := GameState.get_season_info()
-	var tp_str := ("%s%s(灵材+)" if bool(tp.night_bonus) else "%s%s") % [str(sea.name), str(tp.name)]
-	_top_stats_lbl.text = "%s (%s) | 灵石 %d | 弟子 %d%s | 道心 %d(%s) | 修为 %d/%d | %s %s | %s" % [
-		GameState.player_name, realm.name, GameState.spirit_stones,
-		GameState.get_total_disciples(), w_str,
-		GameState.dao_heart, dh.label,
-		GameState.cultivation_qi, int(realm.req_qi),
-		tp_str, GameState.format_calendar().substr(4), status
-	]
+	var tp_str := ("%s%s(灵材掉落加成)" if bool(tp.night_bonus) else "%s%s") % [str(sea.name), str(tp.name)]
+	_hud_name_lbl.text = "%s (%s)" % [GameState.player_name, realm.name]
+	_hud_stones_lbl.text = "灵石 %d" % GameState.spirit_stones
+	_hud_disc_lbl.text = "弟子 %d%s" % [GameState.get_total_disciples(), w_str]
+	_hud_heart_lbl.text = "道心 %d(%s)" % [GameState.dao_heart, dh.label]
+	_hud_qi_lbl.text = "修为 %d/%d" % [GameState.cultivation_qi, int(realm.req_qi)]
+	_hud_time_lbl.text = "%s %s | %s" % [tp_str, GameState.format_calendar().substr(4), status]
 	_pause_btn.text = "▶继续" if GameState.world_paused else "⏸暂停"
 	InkTheme.apply_button_variant(_s1_btn, "primary" if GameState.world_speed < 1.5 and not GameState.world_paused else "default")
 	InkTheme.apply_button_variant(_s2_btn, "primary" if GameState.world_speed >= 1.5 and not GameState.world_paused else "default")
@@ -510,7 +501,7 @@ func _on_settlement_clicked(s: Dictionary) -> void:
 	if GameState.world_pos.distance_to(s.pos) <= 65.0:
 		_pending_walk_settlement = {}
 		GameState.world_target = s.pos
-		_open_settlement(s)
+		enter_city.emit(s)
 	else:
 		_open_travel_confirm(s)
 
@@ -550,7 +541,7 @@ func _open_travel_confirm(s: Dictionary) -> void:
 
 	var info := Label.new()
 	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	info.text = "当前队伍尚在城外，可选择御风步行前往（抵达后自动入城），或耗费 50 灵石催动宗门传送阵（读条 5 秒直达）。"
+	info.text = "当前队伍尚在城外，可选择御风步行前往（抵达后自动入城），或耗费 50 灵石催动宗门传送阵立即直达城内。"
 	v.add_child(info)
 
 	var row := HBoxContainer.new()
@@ -574,7 +565,7 @@ func _open_travel_confirm(s: Dictionary) -> void:
 	row.add_child(walk_b)
 
 	var tp_b := Button.new()
-	tp_b.text = "灵阵传送 (50灵石 5s)"
+	tp_b.text = "灵阵传送（50灵石 立即抵达）"
 	tp_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tp_b.custom_minimum_size = Vector2(0, 44)
 	tp_b.disabled = GameState.spirit_stones < 50
@@ -583,12 +574,13 @@ func _open_travel_confirm(s: Dictionary) -> void:
 	tp_b.pressed.connect(func():
 		if GameState.spirit_stones >= 50:
 			GameState.spirit_stones -= 50
-			_teleport_target_settlement = s
-			_teleport_timer = 5.0
-			GameState.world_paused = false
-			AudioMgr.play_sfx("tower_gong", -6.0, 0.04)
+			GameState.world_pos = s.pos
+			GameState.world_target = s.pos
+			_pending_walk_settlement = {}
+			GameState.world_paused = true
+			AudioMgr.play_sfx("event_chime", -4.0, 0.03)
 			dim.queue_free()
-			_refresh_hud()
+			enter_city.emit(s)
 	)
 	row.add_child(tp_b)
 

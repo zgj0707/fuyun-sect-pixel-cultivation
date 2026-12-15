@@ -208,8 +208,8 @@ func _spawn_units() -> void:
 
 func _build_hud() -> void:
 	var top_bar := PanelContainer.new()
-	top_bar.position = Vector2(330, 12)
-	top_bar.size = Vector2(620, 62)
+	top_bar.position = Vector2(280, 10)
+	top_bar.size = Vector2(720, 68)
 	InkTheme.apply_ink_panel(top_bar, 8.0)
 	add_child(top_bar)
 	var tv := VBoxContainer.new()
@@ -217,15 +217,27 @@ func _build_hud() -> void:
 	top_bar.add_child(tv)
 
 	var th := HBoxContainer.new()
-	th.add_theme_constant_override("separation", 8)
+	th.add_theme_constant_override("separation", 6)
 	tv.add_child(th)
 
+	var h_ico := TextureRect.new()
+	h_ico.custom_minimum_size = Vector2(18, 18)
+	h_ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	h_ico.texture = PixelArtGen.get_icon_texture("heart")
+	th.add_child(h_ico)
+
 	_ally_heart_lbl = Label.new()
-	_ally_heart_lbl.custom_minimum_size = Vector2(64, 0)
-	_ally_heart_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_ally_heart_lbl.custom_minimum_size = Vector2(58, 0)
+	_ally_heart_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_ally_heart_lbl.add_theme_font_size_override("font_size", 13)
 	_ally_heart_lbl.add_theme_color_override("font_color", InkTheme.JADE_LIGHT)
 	th.add_child(_ally_heart_lbl)
+
+	var hp_ico := TextureRect.new()
+	hp_ico.custom_minimum_size = Vector2(18, 18)
+	hp_ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	hp_ico.texture = PixelArtGen.get_icon_texture("hp")
+	th.add_child(hp_ico)
 
 	_ally_bar = ProgressBar.new()
 	_ally_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -235,7 +247,7 @@ func _build_hud() -> void:
 	th.add_child(_ally_bar)
 
 	_count_lbl = Label.new()
-	_count_lbl.custom_minimum_size = Vector2(80, 0)
+	_count_lbl.custom_minimum_size = Vector2(110, 0)
 	_count_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_count_lbl.add_theme_color_override("font_color", InkTheme.GOLD_BRIGHT)
 	th.add_child(_count_lbl)
@@ -247,19 +259,30 @@ func _build_hud() -> void:
 	InkTheme.style_progress(_enemy_bar, InkTheme.CINNABAR)
 	th.add_child(_enemy_bar)
 
+	var d_ico := TextureRect.new()
+	d_ico.custom_minimum_size = Vector2(18, 18)
+	d_ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	d_ico.texture = PixelArtGen.get_icon_texture("demon_qi")
+	th.add_child(d_ico)
+
 	_enemy_evil_lbl = Label.new()
-	_enemy_evil_lbl.custom_minimum_size = Vector2(64, 0)
-	_enemy_evil_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_enemy_evil_lbl.custom_minimum_size = Vector2(58, 0)
+	_enemy_evil_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_enemy_evil_lbl.add_theme_font_size_override("font_size", 13)
 	_enemy_evil_lbl.add_theme_color_override("font_color", Color("#ef8a7f"))
 	th.add_child(_enemy_evil_lbl)
 
 	# 宗门灵力池条
 	var mana_row := HBoxContainer.new()
-	mana_row.add_theme_constant_override("separation", 8)
+	mana_row.add_theme_constant_override("separation", 6)
 	tv.add_child(mana_row)
+	var m_ico := TextureRect.new()
+	m_ico.custom_minimum_size = Vector2(18, 18)
+	m_ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	m_ico.texture = PixelArtGen.get_icon_texture("mana")
+	mana_row.add_child(m_ico)
 	_mana_lbl = Label.new()
-	_mana_lbl.custom_minimum_size = Vector2(118, 0)
+	_mana_lbl.custom_minimum_size = Vector2(126, 0)
 	_mana_lbl.add_theme_font_size_override("font_size", 12)
 	_mana_lbl.add_theme_color_override("font_color", Color("#9cdcf2"))
 	mana_row.add_child(_mana_lbl)
@@ -272,8 +295,8 @@ func _build_hud() -> void:
 	mana_row.add_child(_mana_bar)
 
 	var status_bg := PanelContainer.new()
-	status_bg.position = Vector2(330, 78)
-	status_bg.size = Vector2(620, 30)
+	status_bg.position = Vector2(280, 82)
+	status_bg.size = Vector2(720, 30)
 	InkTheme.apply_ink_panel(status_bg, 4.0)
 	add_child(status_bg)
 	_status_lbl = Label.new()
@@ -452,21 +475,22 @@ func _build_hud() -> void:
 	_rebuild_squad_cards()
 
 	_edict_panel = PanelContainer.new()
-	_edict_panel.position = Vector2(1070, 352)
-	_edict_panel.size = Vector2(186, 178)
+	_edict_panel.position = Vector2(1018, 340)
+	_edict_panel.size = Vector2(246, 186)
 	InkTheme.apply_ink_panel(_edict_panel, 10.0)
 	add_child(_edict_panel)
 	var ev := VBoxContainer.new()
 	ev.add_theme_constant_override("separation", 8)
 	_edict_panel.add_child(ev)
 	for espec in [
-		["万剑齐发(Q) 35灵", "rain", "danger"],
-		["玄龟固阵(W) 25灵", "turtle", "primary"],
-		["五行天雷(E) 45灵", "five", "gold"]
+		["万剑齐发 (Q) 消耗 35 灵力", "rain", "danger"],
+		["玄龟固阵 (W) 消耗 25 灵力", "turtle", "primary"],
+		["五行天雷 (E) 消耗 45 灵力", "five", "gold"]
 	]:
 		var eb := Button.new()
 		eb.text = espec[0]
-		eb.custom_minimum_size = Vector2(162, 46)
+		eb.icon = PixelArtGen.get_icon_texture("mana")
+		eb.custom_minimum_size = Vector2(222, 46)
 		InkTheme.apply_button_variant(eb, espec[2])
 		InkTheme.bind_button_juice(eb)
 		eb.pressed.connect(_cast_edict.bind(espec[1]))
@@ -855,12 +879,12 @@ func _process(delta: float) -> void:
 func _update_edict_labels() -> void:
 	var tb := GameState.get_tower_bonuses()
 	var cost_mult := 1.0 - float(tb.get("mana_cost_disc", 0.0))
-	var specs := {"rain": ["万剑(Q)", 35.0 * cost_mult], "turtle": ["固阵(W)", 25.0 * cost_mult], "five": ["天雷(E)", 45.0 * cost_mult]}
+	var specs := {"rain": ["万剑齐发 (Q)", 35.0 * cost_mult], "turtle": ["玄龟固阵 (W)", 25.0 * cost_mult], "five": ["五行天雷 (E)", 45.0 * cost_mult]}
 	for k in _edict_btns:
 		var btn: Button = _edict_btns[k]
 		var cost: float = float(specs[k][1])
 		var lack := int(ceil(cost - _mana))
-		btn.text = ("%s 耗%d灵" % [specs[k][0], int(round(cost))]) if lack <= 0 else ("%s 差%d灵" % [specs[k][0], lack])
+		btn.text = ("%s 消耗 %d 灵力" % [specs[k][0], int(round(cost))]) if lack <= 0 else ("%s 尚缺 %d 灵力" % [specs[k][0], lack])
 		btn.disabled = (_mana < cost)
 	if _leader_skill_btn != null:
 		var sname := "碧霄贯虹剑" if GameState.equipped.get("weapon", "") == "jade_sword" else "青锋破月斩"
@@ -1271,7 +1295,7 @@ func _step_vfx(delta: float) -> void:
 func _update_hud_numbers(delta: float = 0.016) -> void:
 	var a_cnt := _get_alive_team("ally").size()
 	var e_cnt := _get_alive_team("enemy").size()
-	_count_lbl.text = "我%d | 敌%d" % [a_cnt, e_cnt]
+	_count_lbl.text = "我方 %d | 敌方 %d" % [a_cnt, e_cnt]
 	_ally_heart_lbl.text = "道心 %d" % int(_ally_heart)
 	_enemy_evil_lbl.text = "妖煞 %d" % int(_enemy_evil)
 	_ally_bar.value = lerpf(_ally_bar.value, _ally_heart, minf(1.0, delta * 8.0))

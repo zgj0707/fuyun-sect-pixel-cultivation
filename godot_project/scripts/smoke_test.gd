@@ -176,5 +176,24 @@ func _init() -> void:
 	var m_msg: String = gs.sell_item_at_market("spirit_herb")
 	assert(m_msg.find("灵石") >= 0, "Market sell failed: " + m_msg)
 
+	# 7. v1.6.0 专属状态图标与独立城池场景地图验证
+	for ik in ["hp", "mana", "demon_qi", "stones", "disciple", "qi"]:
+		assert(pgen._load_pixel_png("icon_" + ik) != null, "Missing status icon: icon_" + ik)
+	main_scene.show_city(gs.settlements[0])
+	await process_frame
+	var city_fuyun: Control = main_scene._current_view
+	city_fuyun._open_facility_modal("alchemy", "炼丹阁")
+	await process_frame
+	assert(city_fuyun._modal_layer.get_child_count() > 0, "City facility modal did not open")
+	city_fuyun._open_facility_modal("halls", "宗门建设")
+	await process_frame
+	assert(city_fuyun._modal_layer.get_child_count() > 0, "City halls modal did not open")
+	main_scene.show_city(gs.settlements[1])
+	await process_frame
+	var city_qy: Control = main_scene._current_view
+	city_qy._open_facility_modal("sell_market", "灵材行")
+	await process_frame
+	assert(city_qy._modal_layer.get_child_count() > 0, "City sell_market modal did not open")
+
 	print("SMOKE_DEEP_PASS")
 	quit()
