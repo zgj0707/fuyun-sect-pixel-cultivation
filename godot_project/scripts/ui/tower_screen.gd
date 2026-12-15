@@ -68,7 +68,7 @@ func _ready() -> void:
 	th.add_child(_diff_box)
 
 	var retreat_btn := Button.new()
-	retreat_btn.text = "携宝撤离古塔"
+	retreat_btn.text = "携宝归宗（结算撤离）"
 	retreat_btn.custom_minimum_size = Vector2(150, 40)
 	InkTheme.apply_button_variant(retreat_btn, "gold")
 	InkTheme.bind_button_juice(retreat_btn)
@@ -109,10 +109,7 @@ func _ready() -> void:
 		if not _battle_won:
 			_show_summary_modal(false)
 		else:
-			var cur_f: int = int(GameState.active_tower_run.get("floor", 1))
-			if cur_f >= int(GameState.active_tower_run.get("max_floor", 9)):
-				_show_summary_modal(true)
-			elif bool(GameState.active_tower_run.get("pending_blessing", false)):
+			if bool(GameState.active_tower_run.get("pending_blessing", false)):
 				_open_blessing_modal(bool(GameState.active_tower_run.get("pending_rare", false)))
 	elif not GameState.has_seen_story("story_tower_intro"):
 		var sd := Control.new()
@@ -123,18 +120,19 @@ func _ready() -> void:
 
 func _get_realm_tier_name(floor_num: int) -> String:
 	if floor_num <= 3:
-		return "一重天 妖兽外域"
+		return "凡尘外阁"
 	elif floor_num <= 6:
-		return "二重天 九幽剑冢"
-	return "三重天 太古魔殿"
+		return "灵脉中殿"
+	elif floor_num <= 9:
+		return "九幽深渊"
+	return "太古无尽劫"
 
 func _refresh_view() -> void:
 	var run := GameState.active_tower_run
 	var floor_num: int = int(run.get("floor", 1))
-	var max_f: int = int(run.get("max_floor", 9))
 	var dinfo := GameState.get_tower_diff_info()
-	_top_lbl.text = "镇妖古塔[%s] 第 %d / %d 层  %s  道心 %d  最高 %d 层" % [
-		dinfo.name, floor_num, max_f, _get_realm_tier_name(floor_num), GameState.dao_heart, GameState.tower_best_floor
+	_top_lbl.text = "镇妖古塔[%s 无尽] 第 %d 层  %s  道心 %d  最高纪录 %d 层" % [
+		dinfo.name, floor_num, _get_realm_tier_name(floor_num), GameState.dao_heart, GameState.tower_best_floor
 	]
 	for c in _diff_box.get_children():
 		c.queue_free()
@@ -155,6 +153,7 @@ func _refresh_view() -> void:
 	for c in _nodes_box.get_children():
 		c.queue_free()
 
+	GameState.ensure_tower_floor(floor_num)
 	var floors: Array = run.get("floors", [])
 	if floor_num - 1 >= 0 and floor_num - 1 < floors.size():
 		var fdata: Dictionary = floors[floor_num - 1]
@@ -276,7 +275,7 @@ func _on_select_node(floor_num: int, nd: Dictionary) -> void:
 
 func _advance_floor_after_non_battle() -> void:
 	var f: int = int(GameState.active_tower_run.get("floor", 1))
-	GameState.active_tower_run["floor"] = mini(9, f + 1)
+	GameState.active_tower_run["floor"] = f + 1
 	_refresh_view()
 
 func _open_blessing_modal(guaranteed_rare: bool) -> void:
@@ -353,7 +352,7 @@ func _open_blessing_modal(guaranteed_rare: bool) -> void:
 			GameState.apply_tower_blessing(str(b.id))
 			AudioMgr.play_sfx("level_up", -5.0, 0.04)
 			var cur_f: int = int(GameState.active_tower_run.get("floor", 1))
-			GameState.active_tower_run["floor"] = mini(9, cur_f + 1)
+			GameState.active_tower_run["floor"] = cur_f + 1
 			dim.queue_free()
 			_modal_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			_refresh_view()
@@ -585,3 +584,4 @@ func _show_summary_modal(victory: bool) -> void:
 		back_to_world.emit()
 	)
 	v.add_child(ok_b)
+

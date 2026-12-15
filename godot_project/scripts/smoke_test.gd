@@ -448,6 +448,15 @@ func _init() -> void:
 	am2.play_bgm("battle")
 	assert(am2._cur_bgm_track == "battle" and am2._bgm_player.stream != null, "Battle GuFeng MP3 BGM failed to load")
 
+	# 14. v2.4.0 无尽镇妖古塔动态无限层与渐进难度曲线
+	gs.start_tower_run("normal")
+	var f15: Dictionary = gs.ensure_tower_floor(15)
+	assert(int(f15.get("floor", 0)) == 15 and gs.active_tower_run.get("floors", []).size() >= 15, "Endless tower must generate floor 15")
+	var eg1: Dictionary = gs.build_tower_enemy_group(1, {"type": "battle", "mod_id": "thunder_domain"})
+	var eg5: Dictionary = gs.build_tower_enemy_group(5, {"type": "battle", "mod_id": "thunder_domain"})
+	var eg15: Dictionary = gs.build_tower_enemy_group(15, {"type": "boss", "mod_id": "thunder_domain"})
+	assert(float(eg15.get("wave_scale", 0.0)) > float(eg5.get("wave_scale", 0.0)) and float(eg5.get("wave_scale", 0.0)) > float(eg1.get("wave_scale", 0.0)), "Endless tower difficulty must scale smoothly upwards")
+
 	for _tmp in ["user://_smoke_save_1.json", "user://_smoke_save_2.json", "user://_smoke_settings.json"]:
 		if FileAccess.file_exists(_tmp):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(_tmp))

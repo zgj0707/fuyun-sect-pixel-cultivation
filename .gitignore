@@ -16,3 +16,5 @@ godot_project/logs/
 docs/benchmark/frames/
 __pycache__/
 *.pyc
+
+build/

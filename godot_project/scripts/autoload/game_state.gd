@@ -1477,6 +1477,7 @@ func gain_battle_rewards(won: bool, enemy_group: Dictionary, ally_losses_by_uid:
 		if get_time_period().night_bonus:
 			dropped_items.append("spirit_herb")
 		if is_tower:
+			tower_best_floor = maxi(tower_best_floor, int(enemy_group.get("tower_floor", 0)))
 			if not active_tower_run.is_empty():
 				active_tower_run["loot_stones"] = int(active_tower_run.get("loot_stones", 0)) + stones
 				active_tower_run["loot_qi"] = int(active_tower_run.get("loot_qi", 0)) + gain_qi
@@ -2175,51 +2176,65 @@ func get_active_beauty_bonuses() -> Dictionary:
 
 # ==================== 镇妖古塔 (Rogue 爬塔) ====================
 
-func start_tower_run(difficulty: String = "normal") -> Dictionary:
-	var mod_keys := TOWER_MODIFIERS.keys()
-	var floors: Array[Dictionary] = []
-	for f in range(1, 10):
-		var choices: Array[Dictionary] = []
-		if f in [3, 6, 9]:
-			var boss_name := "第三层妖虎凶殿" if f == 3 else ("第六层九幽剑冢" if f == 6 else "第九层太古魔尊殿")
-			var mod_id: String = str(mod_keys[(f + randi()) % mod_keys.size()])
+func _generate_tower_floor(f: int) -> Dictionary:
+	var mod_keys: Array = TOWER_MODIFIERS.keys()
+	var choices: Array[Dictionary] = []
+	if f % 3 == 0:
+		var boss_name: String = "赤炎妖虎凶殿" if (f / 3) % 3 == 1 else ("九幽剑傀冢" if (f / 3) % 3 == 2 else "太古玄蛟魔尊殿")
+		var mod_id: String = str(mod_keys[(f + randi()) % mod_keys.size()])
+		choices.append({
+			"id": "f%d_boss" % f, "type": "boss", "title": boss_name,
+			"mod_id": mod_id, "desc": "守关妖王镇守此层，破关必得珍稀灵宝与悟道残页。"
+		})
+	else:
+		var m1: String = str(mod_keys[randi() % mod_keys.size()])
+		var m2: String = str(mod_keys[(randi() + 2) % mod_keys.size()])
+		choices.append({
+			"id": "f%d_n1" % f, "type": "battle", "title": "妖阵清剿",
+			"mod_id": m1, "desc": "击退妖邪守卫，战后可得三选一天道赐福。"
+		})
+		if f % 2 == 0:
 			choices.append({
-				"id": "f%d_boss" % f, "type": "boss", "title": boss_name,
-				"mod_id": mod_id, "desc": "守关妖王镇守此层，破关必得珍稀灵宝与悟道残页。"
+				"id": "f%d_n2" % f, "type": "elite", "title": "魔道精英坛",
+				"mod_id": m2, "desc": "强敌环伺，战后必出珍品以上赐福与悟道残页。"
+			})
+			choices.append({
+				"id": "f%d_n3" % f, "type": "shop", "title": "妖商秘阁",
+				"mod_id": "", "desc": "以塔内暂存灵石换取稀有赐福、镇妖符或全宗疗伤。"
 			})
 		else:
-			var m1: String = str(mod_keys[randi() % mod_keys.size()])
-			var m2: String = str(mod_keys[(randi() + 2) % mod_keys.size()])
+			var ev: Dictionary = TOWER_EVENTS[randi() % TOWER_EVENTS.size()]
 			choices.append({
-				"id": "f%d_n1" % f, "type": "battle", "title": "妖阵清剿",
-				"mod_id": m1, "desc": "击退妖邪守卫，战后可得三选一天道赐福。"
+				"id": "f%d_n2" % f, "type": "event", "title": "奇遇 " + str(ev.title),
+				"event_id": ev.id, "mod_id": "", "desc": "古塔深处的未解遗迹，蕴含机缘或抉择。"
 			})
-			if f % 2 == 0:
-				choices.append({
-					"id": "f%d_n2" % f, "type": "elite", "title": "魔道精英坛",
-					"mod_id": m2, "desc": "强敌环伺，战后必出珍品以上赐福与悟道残页。"
-				})
-				choices.append({
-					"id": "f%d_n3" % f, "type": "shop", "title": "妖商秘阁",
-					"mod_id": "", "desc": "以塔内暂存灵石换取稀有赐福、镇妖符或全宗疗伤。"
-				})
-			else:
-				var ev: Dictionary = TOWER_EVENTS[randi() % TOWER_EVENTS.size()]
-				choices.append({
-					"id": "f%d_n2" % f, "type": "event", "title": "奇遇 " + str(ev.title),
-					"event_id": ev.id, "mod_id": "", "desc": "古塔深处的未解遗迹，蕴含机缘或抉择。"
-				})
-				choices.append({
-					"id": "f%d_n3" % f, "type": "rest", "title": "灵泉石室",
-					"mod_id": "", "desc": "暂歇调息，治愈伤员或汲取古塔灵气。"
-				})
-		floors.append({"floor": f, "nodes": choices})
+			choices.append({
+				"id": "f%d_n3" % f, "type": "rest", "title": "灵泉石室",
+				"mod_id": "", "desc": "暂歇调息，治愈伤员或汲取古塔灵气。"
+			})
+
+	return {"floor": f, "nodes": choices}
+
+func ensure_tower_floor(f: int) -> Dictionary:
+	if active_tower_run.is_empty() or f < 1:
+		return {}
+	var floors: Array = active_tower_run.get("floors", [])
+	while floors.size() < f:
+		floors.append(_generate_tower_floor(floors.size() + 1))
+	active_tower_run["floors"] = floors
+	return floors[f - 1]
+
+func start_tower_run(difficulty: String = "normal") -> Dictionary:
+	var floors: Array[Dictionary] = []
+	for f in range(1, 6):
+		floors.append(_generate_tower_floor(f))
 	var diff_key := difficulty if difficulty in ["normal", "spirit", "heaven"] else "normal"
 	active_tower_run = {
 		"active": true,
 		"difficulty": diff_key,
 		"floor": 1,
-		"max_floor": 9,
+		"max_floor": 0,
+		"endless": true,
 		"floors": floors,
 		"blessings": [],
 		"pending_blessing": false,
@@ -2246,33 +2261,33 @@ func build_tower_enemy_group(floor_num: int, node_dict: Dictionary) -> Dictionar
 	var ntype := str(node_dict.get("type", "battle"))
 	var mod_id := str(node_dict.get("mod_id", "thunder_domain"))
 	var dinfo := get_tower_diff_info()
-	var wscale := (0.85 + float(floor_num) * 0.16 + (0.22 if ntype == "elite" else 0.0)) * float(dinfo.enemy_mult)
+	var wscale: float = (0.82 + float(floor_num - 1) * 0.11 + pow(maxf(0.0, float(floor_num - 10)), 1.15) * 0.03 + (0.16 if ntype == "elite" else (0.24 if ntype == "boss" else 0.0))) * float(dinfo.enemy_mult)
 	var hp_debuff := 0.80 if bool(active_tower_run.get("debuff_next", false)) else 1.0
 	if not active_tower_run.is_empty():
 		active_tower_run["debuff_next"] = false
 	var sqs: Array[Dictionary] = []
 	var role_k := "beast_wolf"
 	var ename := "古塔第 %d 层妖阵" % floor_num
-	if floor_num == 3:
+	if floor_num % 3 == 0 and (floor_num / 3) % 3 == 1:
 		role_k = "boss_tiger"
-		ename = "镇妖三层 赤炎妖虎王"
+		ename = "镇妖第 %d 层 赤炎妖虎王" % floor_num
 		sqs = [{"unit_id": "boss_tiger", "count": 1}, {"unit_id": "beast_wolf", "count": 5}]
-	elif floor_num == 6:
+	elif floor_num % 3 == 0 and (floor_num / 3) % 3 == 2:
 		role_k = "ancient_golem"
-		ename = "镇妖六层 九幽剑傀阵"
+		ename = "镇妖第 %d 层 九幽剑傀阵" % floor_num
 		sqs = [{"unit_id": "ancient_golem", "count": 2}, {"unit_id": "enemy_sect", "count": 5}]
-	elif floor_num == 9:
+	elif floor_num % 3 == 0:
 		role_k = "beast_wyrm"
-		ename = "镇妖九层 太古玄蛟尊"
+		ename = "镇妖第 %d 层 太古玄蛟尊" % floor_num
 		sqs = [{"unit_id": "beast_wyrm", "count": 1}, {"unit_id": "ancient_golem", "count": 2}, {"unit_id": "demon", "count": 4}]
 	elif ntype == "elite":
 		role_k = "ancient_golem"
 		ename = "第 %d 层魔道精英阵" % floor_num
-		sqs = [{"unit_id": "ancient_golem", "count": 1}, {"unit_id": "demon", "count": 4 + floor_num / 2}]
+		sqs = [{"unit_id": "ancient_golem", "count": 1}, {"unit_id": "demon", "count": mini(12, 4 + floor_num / 2)}]
 	else:
 		role_k = "demon" if floor_num >= 4 else "beast_wolf"
 		ename = "第 %d 层守塔妖邪" % floor_num
-		sqs = [{"unit_id": role_k, "count": 5 + floor_num}, {"unit_id": "enemy_sect", "count": mini(4, floor_num / 2 + 1)}]
+		sqs = [{"unit_id": role_k, "count": mini(12, 5 + floor_num)}, {"unit_id": "enemy_sect", "count": mini(4, floor_num / 2 + 1)}]
 	return {
 		"id": "tower_f%d" % floor_num, "name": ename, "faction": "镇妖古塔", "role_key": role_k,
 		"wave_scale": wscale, "hp_debuff": hp_debuff, "squads": sqs, "reward_stones": int(round(float(120 + floor_num * 45) * float(dinfo.loot_mult))),
