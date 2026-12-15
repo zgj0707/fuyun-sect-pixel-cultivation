@@ -667,11 +667,11 @@ func _open_save_menu(initial_tab: String = "save") -> void:
 				body.add_child(back_m)
 			"audio":
 				var mute_b := Button.new()
-				mute_b.text = "全局仙音：%s" % ("已静音" if AudioMgr.muted else "开启中")
+				mute_b.text = "全局仙音：%s" % ("开启中" if AudioMgr.sfx_enabled else "已静音")
 				mute_b.custom_minimum_size = Vector2(0, 48)
-				InkTheme.apply_button_variant(mute_b, "default" if AudioMgr.muted else "primary")
+				InkTheme.apply_button_variant(mute_b, "primary" if AudioMgr.sfx_enabled else "default")
 				mute_b.pressed.connect(func():
-					AudioMgr.set_muted(not AudioMgr.muted)
+					AudioMgr.sfx_enabled = not AudioMgr.sfx_enabled
 					InkTheme.save_settings()
 					msg.text = "音效状态已更新"
 					render_cfg_ref[0].call("audio")

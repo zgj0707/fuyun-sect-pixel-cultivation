@@ -7,6 +7,14 @@ const MIN_INTERVAL_MS := 35
 
 var sfx_enabled: bool = true
 var reduce_shake: bool = false
+var muted: bool:
+	get:
+		return not sfx_enabled
+	set(v):
+		sfx_enabled = not v
+
+func set_muted(v: bool) -> void:
+	sfx_enabled = not v
 
 var _streams: Dictionary = {}
 var _players: Array[AudioStreamPlayer] = []

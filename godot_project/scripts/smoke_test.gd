@@ -19,6 +19,10 @@ func _init() -> void:
 	# 0. AudioMgr 音效合成（含 v1.1.0 新增 3 种音效）
 	var am: Node = root.get_node("AudioMgr")
 	assert(am.get_sfx_count() >= 19, "AudioMgr sfx count mismatch")
+	am.set_muted(true)
+	assert(am.muted and not am.sfx_enabled, "AudioMgr muted getter/setter mismatch")
+	am.set_muted(false)
+	assert(not am.muted and am.sfx_enabled, "AudioMgr unmute mismatch")
 	for sfx_key in ["ui_click", "sword_slash", "hit_crit", "edict_rain", "boss_warn", "victory", "tribulation_thunder", "alchemy_done", "event_chime", "beauty_chime", "tower_gong"]:
 		assert(am.has_sfx(sfx_key), "Missing sfx: " + sfx_key)
 	am.play_sfx("ui_click")
@@ -48,6 +52,11 @@ func _init() -> void:
 	# 2. 四堂扩建、Lv2炼丹、大境界渡劫、九州奇遇结算
 	main_scene.show_world_map(false)
 	await process_frame
+	var world_v: Control = main_scene._current_view
+	world_v._open_save_menu("audio")
+	await process_frame
+	for _mc in world_v._modal_layer.get_children():
+		_mc.queue_free()
 	var hall_msg: String = gs.upgrade_sect_hall("preach_hall")
 	assert(int(gs.sect_halls.get("preach_hall", 1)) == 2, "Hall upgrade failed: " + hall_msg)
 	gs.add_item("blood_core", 1)
