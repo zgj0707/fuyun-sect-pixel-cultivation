@@ -203,6 +203,25 @@ func _init() -> void:
 	main_scene.show_city(gs.settlements[0])
 	await create_timer(0.8).timeout
 	await _snap("23_city_scene_fuyun.png")
+	var city_fy: Control = main_scene._current_view
+	city_fy._open_facility_modal("halls", "宗门建设")
+	await create_timer(0.25).timeout
+	await _snap("27_city_halls_redesigned.png")
+
+	city_fy._open_facility_modal("recruit", "收徒堂")
+	await create_timer(0.25).timeout
+	await _snap("28_city_recruit_dice.png")
+
+	var gold_mock: Dictionary = {
+		"ok": true, "dice_count": 5, "cost": 300, "rolls": [5, 4, 5, 4, 3], "total": 21,
+		"tier": gs.get_talent_tier_by_sum(21), "can_inner": true,
+		"name": "沈星河", "trait": gs.DISCIPLE_TRAITS[0], "portrait": "portrait_female"
+	}
+	gs.pending_recruit_res = gold_mock
+	city_fy._render_recruit_card_reveal(gold_mock, city_fy._active_stage_box, city_fy._active_modal_msg, city_fy._active_rebuild_cb, false)
+	await create_timer(0.15).timeout
+	await _snap("29_city_recruit_card_reveal.png")
+	gs.pending_recruit_res = {}
 
 	if not qy_s.is_empty():
 		main_scene.show_city(qy_s)

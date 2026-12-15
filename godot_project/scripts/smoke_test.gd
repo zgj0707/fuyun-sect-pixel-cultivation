@@ -2,22 +2,17 @@ extends SceneTree
 
 func _init() -> void:
 	await process_frame
-	var _backups: Dictionary = {}
-	for _bp in ["user://save_slot_1.json", "user://save_slot_2.json", "user://settings.json"]:
-		if FileAccess.file_exists(_bp):
-			var _rf := FileAccess.open(_bp, FileAccess.READ)
-			if _rf != null:
-				_backups[_bp] = _rf.get_as_text()
-				_rf.close()
-		else:
-			_backups[_bp] = null
 	var gs: Node = root.get_node("GameState")
+	var ink_pre: Node = root.get_node("InkTheme")
+	gs.SAVE_PATH_FMT = "user://_smoke_save_%d.json"
+	ink_pre.SETTINGS_PATH = "user://_smoke_settings.json"
 	var main_scene: Control = (load("res://scenes/main.tscn") as PackedScene).instantiate()
 	root.add_child(main_scene)
 	await process_frame
 
 	# 0. AudioMgr 音效合成（含 v1.1.0 新增 3 种音效）
 	var am: Node = root.get_node("AudioMgr")
+	am.reduce_shake = false
 	assert(am.get_sfx_count() >= 19, "AudioMgr sfx count mismatch")
 	am.set_muted(true)
 	assert(am.muted and not am.sfx_enabled, "AudioMgr muted getter/setter mismatch")
@@ -216,6 +211,9 @@ func _init() -> void:
 	city_fuyun._open_facility_modal("halls", "宗门建设")
 	await process_frame
 	assert(city_fuyun._modal_layer.get_child_count() > 0, "City halls modal did not open")
+	city_fuyun._open_facility_modal("recruit", "收徒堂")
+	await process_frame
+	assert(city_fuyun._modal_layer.get_child_count() > 0, "City recruit modal did not open")
 	main_scene.show_city(gs.settlements[1])
 	await process_frame
 	var city_qy: Control = main_scene._current_view
@@ -223,15 +221,28 @@ func _init() -> void:
 	await process_frame
 	assert(city_qy._modal_layer.get_child_count() > 0, "City sell_market modal did not open")
 
-	for _bp in _backups:
-		if _backups[_bp] == null:
-			if FileAccess.file_exists(_bp):
-				DirAccess.remove_absolute(ProjectSettings.globalize_path(_bp))
-		else:
-			var _wf := FileAccess.open(_bp, FileAccess.WRITE)
-			if _wf != null:
-				_wf.store_string(str(_backups[_bp]))
-				_wf.close()
+	# 8. v1.8.0 天命问仙骰收徒与四档品阶校验
+	gs.spirit_stones += 600
+	var dice_res: Dictionary = gs.roll_recruit_dice(5)
+	assert(bool(dice_res.get("ok", false)) and dice_res.rolls.size() == 5, "Roll 5 dice failed")
+	var blue_mock: Dictionary = {
+		"ok": true, "total": 6, "rolls": [3, 3],
+		"tier": gs.get_talent_tier_by_sum(6), "can_inner": false,
+		"name": "陆青崖", "trait": gs.DISCIPLE_TRAITS[0], "portrait": "portrait_male"
+	}
+	assert(gs.assign_recruited_disciple(blue_mock, "inner_sword").find("蓝品") >= 0, "Blue tier must not enter inner sect")
+	assert(gs.assign_recruited_disciple(blue_mock, "outer_disciple").find("外门") >= 0, "Blue tier outer assign failed")
+	var gold_mock: Dictionary = {
+		"ok": true, "total": 20, "rolls": [4, 4, 4, 4, 4],
+		"tier": gs.get_talent_tier_by_sum(20), "can_inner": true,
+		"name": "沈星河", "trait": gs.DISCIPLE_TRAITS[0], "portrait": "portrait_female"
+	}
+	assert(gs.assign_recruited_disciple(gold_mock, "outer_disciple").find("外门") >= 0, "Gold tier outer assign failed")
+	assert(gs.assign_recruited_disciple(gold_mock, "inner_sword").find("内门剑修") >= 0, "Gold tier inner assign failed")
+
+	for _tmp in ["user://_smoke_save_1.json", "user://_smoke_save_2.json", "user://_smoke_settings.json"]:
+		if FileAccess.file_exists(_tmp):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(_tmp))
 
 	print("SMOKE_DEEP_PASS")
 	quit()

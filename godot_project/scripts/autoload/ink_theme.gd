@@ -3,7 +3,7 @@ extends Node
 
 signal settings_changed
 
-const SETTINGS_PATH := "user://settings.json"
+var SETTINGS_PATH: String = "user://settings.json"
 
 const INK_DARK := Color("#12191e")
 const INK_PANEL := Color("#172026")
@@ -16,6 +16,12 @@ const CINNABAR := Color("#a83c32")
 const PAPER := Color("#efe6d5")
 const PAPER_DIM := Color("#c2b59d")
 const PAPER_PARCHMENT := Color("#e6dac4")
+const TIER_COLORS := {
+	"blue": Color("#6eb5ff"),
+	"purple": Color("#c586ff"),
+	"gold": Color("#f2c96b"),
+	"red": Color("#ff665c")
+}
 
 var theme: Theme
 var _tex_cache: Dictionary = {}
@@ -170,6 +176,65 @@ func apply_button_variant(btn: Button, variant: String = "default") -> void:
 			btn.add_theme_stylebox_override("normal", _make_9slice("ui_btn_normal", 12.0, 10.0, 6.0))
 			btn.add_theme_stylebox_override("hover", _make_9slice("ui_btn_hover", 12.0, 10.0, 6.0))
 			btn.add_theme_stylebox_override("pressed", _make_9slice("ui_btn_gold", 12.0, 10.0, 6.0))
+
+func make_divider() -> ColorRect:
+	var d := ColorRect.new()
+	d.custom_minimum_size = Vector2(0, 1)
+	d.color = Color(GOLD.r, GOLD.g, GOLD.b, 0.35)
+	return d
+
+func apply_card_panel(ctrl: Control, accent: Color = GOLD, pad: float = 12.0) -> void:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color("#182229")
+	sb.border_color = Color(accent.r, accent.g, accent.b, 0.85)
+	sb.border_width_left = 4
+	sb.border_width_top = 1
+	sb.border_width_right = 1
+	sb.border_width_bottom = 1
+	sb.corner_radius_top_left = 4
+	sb.corner_radius_top_right = 4
+	sb.corner_radius_bottom_left = 4
+	sb.corner_radius_bottom_right = 4
+	sb.content_margin_left = pad + 4.0
+	sb.content_margin_right = pad
+	sb.content_margin_top = pad - 2.0
+	sb.content_margin_bottom = pad - 2.0
+	ctrl.add_theme_stylebox_override("panel", sb)
+
+func make_rich(bbcode: String, base_size: int = 14) -> RichTextLabel:
+	var rtl := RichTextLabel.new()
+	rtl.bbcode_enabled = true
+	rtl.fit_content = true
+	rtl.scroll_active = false
+	rtl.selection_enabled = false
+	rtl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rtl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rtl.add_theme_font_size_override("normal_font_size", fs(base_size))
+	rtl.add_theme_font_size_override("bold_font_size", fs(base_size + 1))
+	rtl.add_theme_color_override("default_color", PAPER)
+	rtl.text = bbcode
+	return rtl
+
+func make_badge(txt: String, bg_col: Color, txt_col: Color = Color("#12171b")) -> PanelContainer:
+	var p := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg_col
+	sb.corner_radius_top_left = 4
+	sb.corner_radius_top_right = 4
+	sb.corner_radius_bottom_left = 4
+	sb.corner_radius_bottom_right = 4
+	sb.content_margin_left = 8.0
+	sb.content_margin_right = 8.0
+	sb.content_margin_top = 2.0
+	sb.content_margin_bottom = 2.0
+	p.add_theme_stylebox_override("panel", sb)
+	var lb := Label.new()
+	lb.text = txt
+	lb.add_theme_font_size_override("font_size", fs(12))
+	lb.add_theme_color_override("font_color", txt_col)
+	lb.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0))
+	p.add_child(lb)
+	return p
 
 func style_progress(bar: ProgressBar, fill_color: Color = JADE, bg_color: Color = INK_DARK) -> void:
 	var bg := StyleBoxFlat.new()

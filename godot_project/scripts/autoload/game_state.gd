@@ -3,7 +3,7 @@ extends Node
 
 signal state_changed
 
-const SAVE_PATH_FMT := "user://save_slot_%d.json"
+var SAVE_PATH_FMT: String = "user://save_slot_%d.json"
 
 const SPIRIT_ROOTS := [
 	{
@@ -271,6 +271,16 @@ const DISCIPLE_TRAITS := [
 	{"id": "pure_heart", "name": "赤子道心", "desc": "全宗气血上限 +6%", "key": "hp_pct", "val": 0.06}
 ]
 
+const DICE_COST := 60
+const DICE_MAX := 5
+
+const RECRUIT_TALENT_TIERS := [
+	{"id": "blue", "name": "蓝品 凡骨灵脉", "short": "蓝品", "min_sum": 1, "max_sum": 9, "color_hex": "#6eb5ff", "can_inner": false, "bonus_qi": 0, "bonus_rep": 0, "bonus_pts": 0, "desc": "根骨平稳，可先拜入外门打磨修行"},
+	{"id": "purple", "name": "紫品 上乘灵骨", "short": "紫品", "min_sum": 10, "max_sum": 16, "color_hex": "#c586ff", "can_inner": true, "bonus_qi": 15, "bonus_rep": 1, "bonus_pts": 0, "desc": "资质不俗，可直入内门亦可在外门历练"},
+	{"id": "gold", "name": "金品 天骄道体", "short": "金品", "min_sum": 17, "max_sum": 22, "color_hex": "#f2c96b", "can_inner": true, "bonus_qi": 45, "bonus_rep": 3, "bonus_pts": 0, "desc": "罕见天骄道体，入宗即赠修为 +45 声望 +3"},
+	{"id": "red", "name": "红品 绝世仙姿", "short": "红品", "min_sum": 23, "max_sum": 30, "color_hex": "#ff665c", "can_inner": true, "bonus_qi": 90, "bonus_rep": 6, "bonus_pts": 1, "desc": "万年难遇仙姿，入宗即赠修为 +90 声望 +6 悟道点 +1"}
+]
+
 const BEAUTY_DEFS := [
 	{
 		"id": "su_qingli", "name": "苏清璃", "title": "青云冷月剑仙",
@@ -385,6 +395,7 @@ var seen_stories: Array[String] = []
 var alchemy_count: int = 0
 var market_prices: Dictionary = {"spirit_herb": 1.0, "wolf_fang": 1.0, "blood_core": 1.0}
 var enemy_respawns: Array[Dictionary] = []
+var pending_recruit_res: Dictionary = {}
 
 var player_name: String = "清虚道长"
 var player_title: String = "浮云宗 少宗主"
@@ -481,6 +492,7 @@ func new_game_defaults() -> void:
 	seen_stories = []
 	alchemy_count = 0
 	enemy_respawns = []
+	pending_recruit_res = {}
 	refresh_market_prices()
 
 	lineage_disciples = [
@@ -2184,3 +2196,84 @@ func _respawn_single_enemy(eid: String) -> void:
 	if templates.has(eid):
 		world_enemies.append(templates[eid])
 		chronicle.append("[妖踪] %s 再度现身九州！" % templates[eid].name)
+
+func get_talent_tier_by_sum(total: int) -> Dictionary:
+	for td in RECRUIT_TALENT_TIERS:
+		if total >= int(td.min_sum) and total <= int(td.max_sum):
+			return td
+	return RECRUIT_TALENT_TIERS[0]
+
+func roll_recruit_dice(dice_count: int) -> Dictionary:
+	var n := clampi(dice_count, 1, DICE_MAX)
+	var cost := n * DICE_COST
+	if spirit_stones < cost:
+		return {"ok": false, "msg": "灵石不足，购买 %d 枚问仙骰需要 %d 灵石" % [n, cost]}
+	spirit_stones -= cost
+	var rolls: Array[int] = []
+	var total := 0
+	for _i in range(n):
+		var r := randi_range(1, 6)
+		rolls.append(r)
+		total += r
+	var tier := get_talent_tier_by_sum(total)
+	var surnames := ["沈", "林", "顾", "陆", "谢", "苏", "叶", "温", "楚", "萧", "墨", "白"]
+	var given := ["景行", "清晏", "星河", "知微", "长风", "惊鸿", "青崖", "忘尘", "灵均", "明霜", "玄策", "子瞻"]
+	var d_name: String = surnames[randi() % surnames.size()] + given[randi() % given.size()]
+	var tr: Dictionary = DISCIPLE_TRAITS[randi() % DISCIPLE_TRAITS.size()]
+	var tid := str(tier.id)
+	var pkey := "portrait_male"
+	if tid == "red":
+		pkey = "portrait_taoist"
+	elif tid == "gold":
+		pkey = "portrait_female"
+	elif tid == "purple":
+		pkey = "portrait_male" if randi() % 2 == 0 else "portrait_female"
+	var out_res := {
+		"ok": true,
+		"dice_count": n,
+		"cost": cost,
+		"rolls": rolls,
+		"total": total,
+		"tier": tier,
+		"can_inner": bool(tier.can_inner),
+		"name": d_name,
+		"trait": tr,
+		"portrait": pkey
+	}
+	pending_recruit_res = out_res
+	state_changed.emit()
+	return out_res
+
+func assign_recruited_disciple(recruit_res: Dictionary, dest_unit_id: String) -> String:
+	if recruit_res.is_empty() or not bool(recruit_res.get("ok", false)):
+		return "无效的招收结果"
+	var tier: Dictionary = recruit_res.get("tier", RECRUIT_TALENT_TIERS[0])
+	var can_in := bool(recruit_res.get("can_inner", false))
+	if dest_unit_id != "outer_disciple" and not can_in:
+		return "蓝品凡骨尚不足以直入内门，请先拜入外门修行"
+	if not UNIT_DEFS.has(dest_unit_id):
+		return "未知宗门编制"
+	add_disciple(dest_unit_id, 1)
+	pending_recruit_res = {}
+	quests["recruit_10"] = true
+	var b_qi := int(tier.get("bonus_qi", 0))
+	var b_rep := int(tier.get("bonus_rep", 0))
+	var b_pts := int(tier.get("bonus_pts", 0))
+	cultivation_qi += b_qi
+	reputation += b_rep
+	skill_points += b_pts
+	var uname := str(UNIT_DEFS[dest_unit_id].name)
+	var dname := str(recruit_res.get("name", "新晋弟子"))
+	var bonus_parts: Array[String] = []
+	if b_qi > 0:
+		bonus_parts.append("修为 +%d" % b_qi)
+	if b_rep > 0:
+		bonus_parts.append("声望 +%d" % b_rep)
+	if b_pts > 0:
+		bonus_parts.append("悟道点 +%d" % b_pts)
+	var b_txt := ("（" + " ".join(bonus_parts) + "）") if bonus_parts.size() > 0 else ""
+	chronicle.append("[收徒] 掷出 %d 点迎入【%s】%s 担任【%s】%s。" % [
+		int(recruit_res.get("total", 0)), str(tier.short), dname, uname, b_txt
+	])
+	state_changed.emit()
+	return "【%s】%s 已正式编入【%s】%s！" % [str(tier.short), dname, uname, b_txt]

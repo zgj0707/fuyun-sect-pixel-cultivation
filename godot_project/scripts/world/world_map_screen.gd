@@ -539,10 +539,12 @@ func _open_travel_confirm(s: Dictionary) -> void:
 	ttl.add_theme_color_override("font_color", InkTheme.GOLD_BRIGHT)
 	v.add_child(ttl)
 
-	var info := Label.new()
-	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	info.text = "当前队伍尚在城外，可选择御风步行前往（抵达后自动入城），或耗费 50 灵石催动宗门传送阵立即直达城内。"
-	v.add_child(info)
+	var info_card := PanelContainer.new()
+	InkTheme.apply_card_panel(info_card, InkTheme.GOLD, 10.0)
+	v.add_child(info_card)
+	var tp_col := "#6eb5a0" if GameState.spirit_stones >= 50 else "#ff665c"
+	var info_bb := "当前队伍尚在城外，可选择 [color=#6eb5a0]御风步行前往[/color]（抵达自动入城），或耗费 [color=%s]50 灵石[/color] 催动宗门灵阵立即直达城内。" % tp_col
+	info_card.add_child(InkTheme.make_rich(info_bb, 14))
 
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)

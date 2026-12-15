@@ -10,6 +10,11 @@ var _disciple_lbl: Label
 var _heart_lbl: Label
 var _qi_lbl: Label
 var _city_desc_lbl: Label
+var _selected_dice_count: int = 3
+var _recruit_rolling: bool = false
+var _active_stage_box: VBoxContainer
+var _active_modal_msg: Label
+var _active_rebuild_cb: Callable
 
 func setup_city(settlement: Dictionary) -> void:
 	_settlement = settlement
@@ -290,73 +295,133 @@ func _open_facility_modal(fac_id: String, fac_title: String) -> void:
 	var rebuild := func() -> void:
 		for ch in content.get_children():
 			ch.queue_free()
-		var discount := 1.0 - float(GameState.destiny.get("recruit_discount", 0.0))
-		var hire_cost := int(35 * discount)
+		_active_modal_msg = msg
+		_active_rebuild_cb = rebuild_ref[0]
 		match fac_id:
 			"recruit":
-				var b1 := Button.new()
-				b1.text = "招收外门弟子 (+2名 %d灵石)" % (hire_cost * 2)
-				b1.custom_minimum_size = Vector2(0, 48)
-				InkTheme.bind_button_juice(b1)
-				b1.pressed.connect(func():
-					if GameState.spirit_stones >= hire_cost * 2:
-						GameState.spirit_stones -= hire_cost * 2
-						GameState.add_disciple("outer_disciple", 2)
-						GameState.quests.recruit_10 = true
-						msg.text = "成功招收 2 名外门弟子！"
-					else:
-						msg.text = "灵石不足！"
-				)
-				content.add_child(b1)
-				var b2 := Button.new()
-				var c := int(85 * discount)
-				b2.text = "招收内门剑修 (+1名 %d灵石)" % c
-				b2.custom_minimum_size = Vector2(0, 48)
-				InkTheme.bind_button_juice(b2)
-				b2.pressed.connect(func():
-					if GameState.spirit_stones >= c:
-						GameState.spirit_stones -= c
-						GameState.add_disciple("inner_sword", 1)
-						msg.text = "迎入 1 名内门剑修！"
-					else:
-						msg.text = "灵石不足！"
-				)
-				content.add_child(b2)
-				var preach_lv := int(GameState.sect_halls.get("preach_hall", 1))
-				for extra_u in [["inner_tank", "内门体修", 90], ["inner_talisman", "内门符修", 95]]:
-					var eb := Button.new()
-					var ec := int(float(extra_u[2]) * discount)
-					eb.text = "特招%s (+1名 %d灵石 %s)" % [extra_u[1], ec, "可招募" if preach_lv >= 2 else "需传功堂2级"]
-					eb.custom_minimum_size = Vector2(0, 46)
-					eb.disabled = (preach_lv < 2 or GameState.spirit_stones < ec)
-					InkTheme.bind_button_juice(eb)
-					eb.pressed.connect(func():
-						if GameState.spirit_stones >= ec:
-							GameState.spirit_stones -= ec
-							GameState.add_disciple(extra_u[0], 1)
-							msg.text = "迎入 1 名%s！" % extra_u[1]
-							rebuild_ref[0].call()
+				var rule_card := PanelContainer.new()
+				InkTheme.apply_card_panel(rule_card, InkTheme.GOLD, 10.0)
+				content.add_child(rule_card)
+				var rule_bb := (
+					"[b][color=#e4be73]天命问仙骰[/color][/b]  每枚问仙骰 [color=#f2c96b]%d 灵石[/color]（至多购 5 枚），依掷出总点数决弟子先天品阶：\n"
+					+ "[color=#6eb5ff]蓝品 1~9点[/color]（仅可入外门）  |  "
+					+ "[color=#c586ff]紫品 10~16点[/color]（可直入内门）  |  "
+					+ "[color=#f2c96b]金品 17~22点[/color]（天骄赠礼）  |  "
+					+ "[color=#ff665c]红品 23~30点[/color]（绝世仙姿）"
+				) % GameState.DICE_COST
+				rule_card.add_child(InkTheme.make_rich(rule_bb, 13))
+
+				var ctrl_card := PanelContainer.new()
+				InkTheme.apply_card_panel(ctrl_card, InkTheme.JADE_LIGHT, 10.0)
+				content.add_child(ctrl_card)
+				var ctrl_h := HBoxContainer.new()
+				ctrl_h.add_theme_constant_override("separation", 10)
+				ctrl_card.add_child(ctrl_h)
+
+				var d_lbl := Label.new()
+				d_lbl.text = "选购问仙骰："
+				d_lbl.add_theme_font_size_override("font_size", InkTheme.fs(15))
+				d_lbl.add_theme_color_override("font_color", InkTheme.GOLD_BRIGHT)
+				ctrl_h.add_child(d_lbl)
+
+				for dn in range(1, GameState.DICE_MAX + 1):
+					var db := Button.new()
+					db.text = "%d 枚" % dn
+					db.custom_minimum_size = Vector2(68, 40)
+					db.disabled = _recruit_rolling
+					InkTheme.apply_button_variant(db, "gold" if _selected_dice_count == dn else "default")
+					InkTheme.bind_button_juice(db)
+					db.pressed.connect(func():
+						_selected_dice_count = dn
+						rebuild_ref[0].call()
 					)
-					content.add_child(eb)
+					ctrl_h.add_child(db)
+
+				var total_cost := _selected_dice_count * GameState.DICE_COST
+				var afford := GameState.spirit_stones >= total_cost
+				var cost_col := "#6eb5a0" if afford else "#ff665c"
+				var cost_rtl := InkTheme.make_rich("耗费：[color=%s][b]%d[/b] 灵石[/color]" % [cost_col, total_cost], 14)
+				ctrl_h.add_child(cost_rtl)
+
+				var roll_b := Button.new()
+				roll_b.text = "投掷问仙骰"
+				roll_b.icon = PixelArtGen.get_icon_texture("stones")
+				roll_b.custom_minimum_size = Vector2(180, 44)
+				roll_b.disabled = _recruit_rolling or not afford or not GameState.pending_recruit_res.is_empty()
+				InkTheme.apply_button_variant(roll_b, "gold" if (afford and GameState.pending_recruit_res.is_empty()) else "default")
+				InkTheme.bind_button_juice(roll_b)
+				ctrl_h.add_child(roll_b)
+
+				var stage_box := VBoxContainer.new()
+				stage_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				stage_box.add_theme_constant_override("separation", 10)
+				content.add_child(stage_box)
+				_active_stage_box = stage_box
+
+				roll_b.pressed.connect(func():
+					if _recruit_rolling:
+						return
+					var res := GameState.roll_recruit_dice(_selected_dice_count)
+					if not bool(res.get("ok", false)):
+						msg.text = str(res.get("msg", "灵石不足"))
+						return
+					roll_b.disabled = true
+					_play_dice_recruit_anim(res, stage_box, msg, rebuild_ref[0])
+				)
+
+				if not GameState.pending_recruit_res.is_empty():
+					_render_recruit_card_reveal(GameState.pending_recruit_res, stage_box, msg, rebuild_ref[0])
+				else:
+					var hint_c := PanelContainer.new()
+					InkTheme.apply_card_panel(hint_c, InkTheme.INK_BORDER, 14.0)
+					stage_box.add_child(hint_c)
+					hint_c.add_child(InkTheme.make_rich("[center][color=#c2b59d]选择问仙骰数量后点击「投掷问仙骰」，静候天命落定揭示弟子仙姿[/color][/center]", 14))
 			"alchemy":
 				var al_lv := int(GameState.sect_halls.get("alchemy_pavilion", 1))
-				var head_al := Label.new()
-				head_al.text = "炼丹阁 第 %d 重 (灵石消耗-%d%%) | 灵草×%d 妖狼利齿×%d 凝煞丹核×%d" % [
-					al_lv, (al_lv - 1) * 15, _count_item("spirit_herb"), _count_item("wolf_fang"), _count_item("blood_core")
-				]
-				head_al.add_theme_color_override("font_color", InkTheme.GOLD_BRIGHT)
-				content.add_child(head_al)
+				var sum_card := PanelContainer.new()
+				InkTheme.apply_card_panel(sum_card, InkTheme.GOLD, 10.0)
+				content.add_child(sum_card)
+				var head_bb := (
+					"[b][color=#e4be73]炼丹阁 第 %d 重[/color][/b]（灵石消耗 [color=#6eb5a0]-%d%%[/color]）   "
+					+ "九叶灵草 [color=#6eb5a0]%d[/color]   妖狼利齿 [color=#f2c96b]%d[/color]   凝煞丹核 [color=#ff665c]%d[/color]"
+				) % [al_lv, (al_lv - 1) * 15, _count_item("spirit_herb"), _count_item("wolf_fang"), _count_item("blood_core")]
+				sum_card.add_child(InkTheme.make_rich(head_bb, 14))
+
 				for rec in GameState.ALCHEMY_RECIPES:
 					var m_cnt := _count_item(str(rec.mat_id))
 					var mat_name: String = GameState.ITEM_DEFS[rec.mat_id].name
 					var req_lv := int(rec.get("req_lv", 1))
+					var need_mat := int(rec.mat_cnt)
 					var cost_st := GameState.get_alchemy_stone_cost(int(rec.get("stone_cost", 40)))
+					var unlocked := al_lv >= req_lv
+					var can_craft := unlocked and m_cnt >= need_mat and GameState.spirit_stones >= cost_st
+
+					var card := PanelContainer.new()
+					InkTheme.apply_card_panel(card, InkTheme.JADE_LIGHT if can_craft else InkTheme.INK_BORDER, 10.0)
+					content.add_child(card)
+					var row := HBoxContainer.new()
+					row.add_theme_constant_override("separation", 12)
+					card.add_child(row)
+
+					var ico := TextureRect.new()
+					ico.custom_minimum_size = Vector2(36, 36)
+					ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+					ico.texture = PixelArtGen.get_icon_texture(str(GameState.ITEM_DEFS.get(rec.id, {}).get("icon", "pill")))
+					row.add_child(ico)
+
+					var mat_col := "#6eb5a0" if m_cnt >= need_mat else "#ff665c"
+					var st_col := "#f2c96b" if GameState.spirit_stones >= cost_st else "#ff665c"
+					var lv_tag := "" if unlocked else "  [color=#ff665c][需炼丹阁第%d重][/color]" % req_lv
+					var bb := (
+						"[b][color=#e4be73]%s[/color][/b]%s\n"
+						+ "[color=#6eb5a0]%s[/color]\n"
+						+ "消耗：[color=%s]%s %d/%d[/color]   [color=%s]%d 灵石[/color]"
+					) % [rec.name, lv_tag, rec.desc, mat_col, mat_name, m_cnt, need_mat, st_col, cost_st]
+					row.add_child(InkTheme.make_rich(bb, 13))
+
 					var ab := Button.new()
-					var lock_txt := "" if al_lv >= req_lv else " [需炼丹阁%d重]" % req_lv
-					ab.text = "炼制%s (%s %s + %d灵石)%s" % [rec.name, mat_name, "%d/%d" % [m_cnt, int(rec.mat_cnt)], cost_st, lock_txt]
-					ab.icon = PixelArtGen.get_icon_texture("pill")
-					ab.custom_minimum_size = Vector2(0, 48)
-					var can_craft := (al_lv >= req_lv and m_cnt >= int(rec.mat_cnt) and GameState.spirit_stones >= cost_st)
+					ab.text = "开炉炼制" if can_craft else ("未解锁" if not unlocked else "材料不足")
+					ab.custom_minimum_size = Vector2(132, 42)
 					ab.disabled = not can_craft
 					InkTheme.apply_button_variant(ab, "primary" if can_craft else "default")
 					InkTheme.bind_button_juice(ab)
@@ -364,7 +429,7 @@ func _open_facility_modal(fac_id: String, fac_title: String) -> void:
 						msg.text = GameState.craft_alchemy(str(rec.id))
 						rebuild_ref[0].call()
 					)
-					content.add_child(ab)
+					row.add_child(ab)
 			"halls":
 				for hdef in GameState.SECT_HALL_DEFS:
 					var hid := str(hdef.id)
@@ -375,25 +440,51 @@ func _open_facility_modal(fac_id: String, fac_title: String) -> void:
 					var mat_id := str(hcost.get("mat_id", "spirit_herb"))
 					var mat_name: String = GameState.ITEM_DEFS.get(mat_id, {}).get("name", "灵材")
 					var have_mat := _count_item(mat_id)
+					var can_up := not is_max and GameState.spirit_stones >= req_st and have_mat >= 1
+
+					var card := PanelContainer.new()
+					InkTheme.apply_card_panel(card, InkTheme.GOLD_BRIGHT if can_up else (InkTheme.JADE_LIGHT if is_max else InkTheme.INK_BORDER), 12.0)
+					content.add_child(card)
 					var hrow := HBoxContainer.new()
-					hrow.add_theme_constant_override("separation", 10)
-					content.add_child(hrow)
+					hrow.add_theme_constant_override("separation", 12)
+					card.add_child(hrow)
+
 					var hico := TextureRect.new()
-					hico.custom_minimum_size = Vector2(32, 32)
+					hico.custom_minimum_size = Vector2(36, 36)
 					hico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 					hico.texture = PixelArtGen.get_icon_texture(str(hdef.icon))
 					hrow.add_child(hico)
-					var hl := Label.new()
-					hl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-					hl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-					var cost_str := "已至巅峰" if is_max else "消耗 %d 灵石 与 %s×1（持有 %d）" % [req_st, mat_name, have_mat]
-					hl.text = "%s (第 %d/%d 重)  %s\n%s" % [hdef.name, lv, int(hdef.max_lv), hdef.desc, cost_str]
-					hrow.add_child(hl)
+
+					var info_v := VBoxContainer.new()
+					info_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+					info_v.add_theme_constant_override("separation", 4)
+					hrow.add_child(info_v)
+
+					var title_h := HBoxContainer.new()
+					title_h.add_theme_constant_override("separation", 8)
+					info_v.add_child(title_h)
+					var hn := Label.new()
+					hn.text = str(hdef.name)
+					hn.add_theme_font_size_override("font_size", InkTheme.fs(16))
+					hn.add_theme_color_override("font_color", InkTheme.GOLD_BRIGHT)
+					title_h.add_child(hn)
+					title_h.add_child(InkTheme.make_badge("第 %d/%d 重" % [lv, int(hdef.max_lv)], InkTheme.GOLD if not is_max else InkTheme.JADE_LIGHT))
+
+					var cost_bb := ""
+					if is_max:
+						cost_bb = "[color=#6eb5a0]已至宗门巅峰重数[/color]"
+					else:
+						var st_c := "#f2c96b" if GameState.spirit_stones >= req_st else "#ff665c"
+						var mt_c := "#6eb5a0" if have_mat >= 1 else "#ff665c"
+						cost_bb = "扩建消耗：[color=%s]%d 灵石[/color]   [color=%s]%s ×1（持有 %d）[/color]" % [st_c, req_st, mt_c, mat_name, have_mat]
+					var desc_bb := "[color=#efe6d5]%s[/color]\n%s" % [str(hdef.desc), cost_bb]
+					info_v.add_child(InkTheme.make_rich(desc_bb, 13))
+
 					var hb := Button.new()
-					hb.text = "已至巅峰" if is_max else "扩建升级"
-					hb.custom_minimum_size = Vector2(140, 44)
-					hb.disabled = is_max or GameState.spirit_stones < req_st or have_mat < 1
-					InkTheme.apply_button_variant(hb, "gold" if not is_max else "default")
+					hb.text = "已至巅峰" if is_max else ("扩建升级" if can_up else "条件未足")
+					hb.custom_minimum_size = Vector2(132, 44)
+					hb.disabled = not can_up
+					InkTheme.apply_button_variant(hb, "gold" if can_up else "default")
 					InkTheme.bind_button_juice(hb)
 					hb.pressed.connect(func():
 						msg.text = GameState.upgrade_sect_hall(hid)
@@ -402,13 +493,20 @@ func _open_facility_modal(fac_id: String, fac_title: String) -> void:
 					hrow.add_child(hb)
 			"spring":
 				var w := GameState.get_total_wounded()
-				var hl := Label.new()
-				hl.text = "当前重伤弟子：%d 名   宗门道心：%d / 100" % [w, GameState.dao_heart]
-				content.add_child(hl)
+				var card := PanelContainer.new()
+				InkTheme.apply_card_panel(card, InkTheme.JADE_LIGHT, 14.0)
+				content.add_child(card)
+				var sv := VBoxContainer.new()
+				sv.add_theme_constant_override("separation", 10)
+				card.add_child(sv)
+				var w_col := "#ff665c" if w > 0 else "#6eb5a0"
+				var s_bb := "[b][color=#e4be73]护山灵泉洗髓养伤[/color][/b]\n当前重伤弟子：[color=%s]%d 名[/color]   宗门道心：[color=#6eb5a0]%d / 100[/color]\n沐浴灵泉可一次性治愈全宗伤员并提升 [color=#6eb5a0]道心 +10[/color]。" % [w_col, w, GameState.dao_heart]
+				sv.add_child(InkTheme.make_rich(s_bb, 14))
 				var hb := Button.new()
-				hb.text = "沐浴护山灵泉 (30灵石 治愈全部重伤弟子，道心 +10)"
-				hb.custom_minimum_size = Vector2(0, 50)
-				InkTheme.apply_button_variant(hb, "primary")
+				hb.text = "沐浴护山灵泉（消耗 30 灵石）"
+				hb.custom_minimum_size = Vector2(0, 48)
+				hb.disabled = GameState.spirit_stones < 30
+				InkTheme.apply_button_variant(hb, "primary" if GameState.spirit_stones >= 30 else "default")
 				InkTheme.bind_button_juice(hb)
 				hb.pressed.connect(func():
 					if GameState.spirit_stones >= 30:
@@ -418,22 +516,28 @@ func _open_facility_modal(fac_id: String, fac_title: String) -> void:
 						GameState.state_changed.emit()
 						msg.text = "灵泉沐浴完毕，治愈 %d 名伤员，道心 +10！" % cured
 						rebuild_ref[0].call()
-					else:
-						msg.text = "灵石不足！"
 				)
-				content.add_child(hb)
+				sv.add_child(hb)
 			"vein":
 				var claimed := bool(GameState.controlled_veins.get(_settlement.id, {}).get("claimed", false))
+				var card := PanelContainer.new()
+				InkTheme.apply_card_panel(card, InkTheme.JADE_LIGHT if claimed else InkTheme.GOLD, 14.0)
+				content.add_child(card)
+				var vv := VBoxContainer.new()
+				vv.add_theme_constant_override("separation", 10)
+				card.add_child(vv)
+				var v_bb := "[b][color=#e4be73]落霞上古灵脉泉眼[/color][/b]\n" + ("[color=#6eb5a0]护脉聚灵大阵正在运转中，可点击下方收取每日积累的灵石与修为。[/color]" if claimed else "清剿附近血煞门残党后，消耗 [color=#f2c96b]150 灵石[/color] 布设护脉符阵，此后每日自动聚灵产出。")
+				vv.add_child(InkTheme.make_rich(v_bb, 14))
 				var vb := Button.new()
-				vb.custom_minimum_size = Vector2(0, 56)
-				vb.text = "领取护脉聚灵产出（每日自动积累灵石与修为）" if claimed else "布设护脉符阵 (150灵石 需先清剿附近血煞门残党)"
+				vb.custom_minimum_size = Vector2(0, 50)
+				vb.text = "领取护脉聚灵产出" if claimed else "布设护脉符阵（150 灵石）"
 				InkTheme.apply_button_variant(vb, "primary" if claimed else "gold")
 				InkTheme.bind_button_juice(vb)
 				vb.pressed.connect(func():
 					msg.text = GameState.claim_vein(str(_settlement.id))
 					rebuild_ref[0].call()
 				)
-				content.add_child(vb)
+				vv.add_child(vb)
 			"market":
 				var grid := GridContainer.new()
 				grid.columns = 2
@@ -442,42 +546,60 @@ func _open_facility_modal(fac_id: String, fac_title: String) -> void:
 				content.add_child(grid)
 				for item_id in ["heal_pill", "calm_pill", "qi_pill", "jade_sword", "array_plate", "wind_robe", "spirit_pet", "fire_talisman"]:
 					var item: Dictionary = GameState.ITEM_DEFS[item_id]
+					var afford := GameState.spirit_stones >= int(item.price)
+					var card := PanelContainer.new()
+					card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+					InkTheme.apply_card_panel(card, InkTheme.GOLD if afford else InkTheme.INK_BORDER, 8.0)
+					grid.add_child(card)
+					var ih := HBoxContainer.new()
+					ih.add_theme_constant_override("separation", 8)
+					card.add_child(ih)
+					var ico := TextureRect.new()
+					ico.custom_minimum_size = Vector2(32, 32)
+					ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+					ico.texture = PixelArtGen.get_icon_texture(item.icon)
+					ih.add_child(ico)
+					var pcol := "#f2c96b" if afford else "#ff665c"
+					var ibb := "[b][color=#e4be73]%s[/color][/b]\n[color=#c2b59d]%s[/color]  [color=%s]%d 灵石[/color]" % [item.name, str(item.get("desc", "宗门珍品")), pcol, int(item.price)]
+					ih.add_child(InkTheme.make_rich(ibb, 12))
 					var ib := Button.new()
-					ib.text = "%s (%d灵石)" % [item.name, item.price]
-					ib.icon = PixelArtGen.get_icon_texture(item.icon)
-					ib.custom_minimum_size = Vector2(430, 46)
+					ib.text = "购入"
+					ib.custom_minimum_size = Vector2(76, 38)
+					ib.disabled = not afford
+					InkTheme.apply_button_variant(ib, "gold" if afford else "default")
 					InkTheme.bind_button_juice(ib)
 					ib.pressed.connect(func():
 						if GameState.spirit_stones >= item.price:
 							GameState.spirit_stones -= item.price
 							GameState.add_item(item_id, 1)
 							msg.text = "已购入【%s】放入乾坤袋！" % item.name
-						else:
-							msg.text = "灵石不足！"
+							rebuild_ref[0].call()
 					)
-					grid.add_child(ib)
+					ih.add_child(ib)
 			"sell_market":
-				var mkt_hdr := Label.new()
-				mkt_hdr.text = "今日坊市灵材收购行情（每日换日波动，紧俏高价可多卖灵石）："
-				mkt_hdr.add_theme_color_override("font_color", InkTheme.GOLD_BRIGHT)
-				content.add_child(mkt_hdr)
+				var hdr_c := PanelContainer.new()
+				InkTheme.apply_card_panel(hdr_c, InkTheme.GOLD, 10.0)
+				content.add_child(hdr_c)
+				hdr_c.add_child(InkTheme.make_rich("[b][color=#e4be73]今日坊市灵材收购行情[/color][/b]（每日换日波动，[color=#ff665c]紧俏高价[/color]时抛售收益最高）", 14))
 				for mid in ["spirit_herb", "wolf_fang", "blood_core"]:
 					var cnt := _count_item(mid)
 					var mdef: Dictionary = GameState.ITEM_DEFS[mid]
 					var unit_p := GameState.get_market_sell_price(mid)
 					var trend := GameState.get_market_trend_label(mid)
+					var tr_col := "#ff665c" if trend == "紧俏高价" else ("#6eb5ff" if trend == "充裕低价" else "#efe6d5")
+					var card := PanelContainer.new()
+					InkTheme.apply_card_panel(card, Color(tr_col), 10.0)
+					content.add_child(card)
 					var mrow := HBoxContainer.new()
 					mrow.add_theme_constant_override("separation", 10)
-					content.add_child(mrow)
+					card.add_child(mrow)
 					var m_ico := TextureRect.new()
-					m_ico.custom_minimum_size = Vector2(28, 28)
+					m_ico.custom_minimum_size = Vector2(32, 32)
 					m_ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 					m_ico.texture = PixelArtGen.get_icon_texture(str(mdef.icon))
 					mrow.add_child(m_ico)
-					var ml := Label.new()
-					ml.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-					ml.text = "%s [%s] 单价 %d 灵石 (持有 %d)" % [mdef.name, trend, unit_p, cnt]
-					mrow.add_child(ml)
+					var mbb := "[b][color=#e4be73]%s[/color][/b]  [[color=%s]%s[/color]]\n单价 [color=#f2c96b]%d 灵石[/color]   乾坤袋持有：[color=#6eb5a0]%d[/color]" % [mdef.name, tr_col, trend, unit_p, cnt]
+					mrow.add_child(InkTheme.make_rich(mbb, 13))
 					var sb := Button.new()
 					sb.text = "售出 1 份 (+%d 灵石)" % unit_p
 					sb.custom_minimum_size = Vector2(170, 40)
@@ -491,14 +613,16 @@ func _open_facility_modal(fac_id: String, fac_title: String) -> void:
 					mrow.add_child(sb)
 			"bounty":
 				for b in GameState.bounties:
+					var card := PanelContainer.new()
+					InkTheme.apply_card_panel(card, InkTheme.GOLD_BRIGHT if (b.done and b.accepted) else (InkTheme.JADE_LIGHT if b.accepted else InkTheme.INK_BORDER), 10.0)
+					content.add_child(card)
 					var brow := HBoxContainer.new()
-					content.add_child(brow)
-					var bl := Label.new()
-					bl.text = "%s（赏金 %d灵石 声望+%d）" % [b.title, b.reward, b.rep]
-					bl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-					brow.add_child(bl)
+					brow.add_theme_constant_override("separation", 10)
+					card.add_child(brow)
+					var b_bb := "[b][color=#e4be73]%s[/color][/b]\n赏金：[color=#f2c96b]%d 灵石[/color]   宗门声望：[color=#6eb5a0]+%d[/color]" % [b.title, int(b.reward), int(b.rep)]
+					brow.add_child(InkTheme.make_rich(b_bb, 13))
 					var bb := Button.new()
-					bb.custom_minimum_size = Vector2(150, 40)
+					bb.custom_minimum_size = Vector2(150, 42)
 					if b.done and b.accepted:
 						bb.text = "交付领赏"
 						InkTheme.apply_button_variant(bb, "gold")
@@ -511,7 +635,7 @@ func _open_facility_modal(fac_id: String, fac_title: String) -> void:
 							rebuild_ref[0].call()
 						)
 					elif b.accepted:
-						bb.text = "已接取 讨伐中"
+						bb.text = "讨伐进行中"
 						bb.disabled = true
 					else:
 						bb.text = "接取悬赏"
@@ -521,3 +645,174 @@ func _open_facility_modal(fac_id: String, fac_title: String) -> void:
 
 	rebuild_ref[0] = rebuild
 	rebuild.call()
+
+func _play_dice_recruit_anim(res: Dictionary, stage_box: VBoxContainer, msg: Label, rebuild_cb: Callable) -> void:
+	_recruit_rolling = true
+	for c in stage_box.get_children():
+		c.queue_free()
+
+	var dice_row := HBoxContainer.new()
+	dice_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	dice_row.add_theme_constant_override("separation", 14)
+	stage_box.add_child(dice_row)
+
+	var sum_lbl := Label.new()
+	sum_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sum_lbl.add_theme_font_size_override("font_size", InkTheme.fs(18))
+	sum_lbl.add_theme_color_override("font_color", InkTheme.GOLD_BRIGHT)
+	sum_lbl.text = "问仙骰翻滚中……"
+	stage_box.add_child(sum_lbl)
+
+	var rolls: Array = res.get("rolls", [])
+	var dice_lbls: Array[Label] = []
+	var dice_panels: Array[PanelContainer] = []
+	for _i in range(rolls.size()):
+		var dp := PanelContainer.new()
+		dp.custom_minimum_size = Vector2(82, 82)
+		InkTheme.apply_paper_panel(dp, 8.0)
+		dice_row.add_child(dp)
+		var dl := Label.new()
+		dl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		dl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		dl.add_theme_font_size_override("font_size", 32)
+		dl.add_theme_color_override("font_color", InkTheme.INK_DARK)
+		dl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0))
+		dl.text = "?"
+		dp.add_child(dl)
+		dice_panels.append(dp)
+		dice_lbls.append(dl)
+
+	# 阶段1：每颗骰子翻滚跳字
+	AudioMgr.play_sfx("tower_gong", -6.0, 0.04)
+	for step in range(7):
+		if not is_instance_valid(stage_box):
+			_recruit_rolling = false
+			return
+		for dl in dice_lbls:
+			dl.text = str(randi_range(1, 6))
+		await get_tree().create_timer(0.055).timeout
+
+	# 阶段2：依次定格停驻 + 弹性缩放 + 累加点数
+	var acc_sum := 0
+	for i in range(rolls.size()):
+		if not is_instance_valid(stage_box):
+			_recruit_rolling = false
+			return
+		var val := int(rolls[i])
+		acc_sum += val
+		dice_lbls[i].text = str(val)
+		dice_lbls[i].add_theme_color_override("font_color", InkTheme.CINNABAR if val >= 5 else InkTheme.INK_DARK)
+		var dp := dice_panels[i]
+		dp.pivot_offset = dp.size * 0.5
+		dp.scale = Vector2(1.22, 1.22)
+		var tw := create_tween()
+		tw.tween_property(dp, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		AudioMgr.play_sfx("ui_click", -4.0, 0.05)
+		sum_lbl.text = "已定格点数合计：%d 点" % acc_sum
+		await get_tree().create_timer(0.15).timeout
+
+	if not is_instance_valid(stage_box):
+		_recruit_rolling = false
+		return
+
+	# 阶段3：蓄力停顿营造悬念，再揭晓仙姿出卡
+	var tier: Dictionary = res.get("tier", {})
+	var tier_col := Color(str(tier.get("color_hex", "#6eb5ff")))
+	sum_lbl.text = "总点数 %d 点 — 天命定格【%s】！" % [acc_sum, str(tier.get("name", ""))]
+	sum_lbl.add_theme_color_override("font_color", tier_col)
+	await get_tree().create_timer(0.40).timeout
+	if not is_instance_valid(stage_box):
+		_recruit_rolling = false
+		return
+
+	AudioMgr.play_sfx("beauty_chime" if bool(res.get("can_inner", false)) else "event_chime", -3.0, 0.03)
+	_recruit_rolling = false
+	_render_recruit_card_reveal(res, stage_box, msg, rebuild_cb, true)
+
+func _render_recruit_card_reveal(res: Dictionary, stage_box: VBoxContainer, msg: Label, rebuild_cb: Callable, with_anim: bool = false) -> void:
+	for c in stage_box.get_children():
+		c.queue_free()
+
+	var tier: Dictionary = res.get("tier", {})
+	var tier_col := Color(str(tier.get("color_hex", "#6eb5ff")))
+	var rolls: Array = res.get("rolls", [])
+	var roll_str := " + ".join(rolls.map(func(x): return str(x)))
+
+	var card := PanelContainer.new()
+	InkTheme.apply_card_panel(card, tier_col, 14.0)
+	stage_box.add_child(card)
+
+	var cv := VBoxContainer.new()
+	cv.add_theme_constant_override("separation", 10)
+	card.add_child(cv)
+
+	var top_h := HBoxContainer.new()
+	top_h.add_theme_constant_override("separation", 14)
+	cv.add_child(top_h)
+
+	var pt := TextureRect.new()
+	pt.custom_minimum_size = Vector2(96, 96)
+	pt.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	pt.texture = PixelArtGen.get_portrait_texture(str(res.get("portrait", "portrait_male")))
+	top_h.add_child(pt)
+
+	var info_v := VBoxContainer.new()
+	info_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info_v.add_theme_constant_override("separation", 6)
+	top_h.add_child(info_v)
+
+	var name_h := HBoxContainer.new()
+	name_h.add_theme_constant_override("separation", 8)
+	info_v.add_child(name_h)
+	name_h.add_child(InkTheme.make_badge(str(tier.get("name", "蓝品")), tier_col))
+	var nl := Label.new()
+	nl.text = str(res.get("name", "新晋弟子"))
+	nl.add_theme_font_size_override("font_size", InkTheme.fs(20))
+	nl.add_theme_color_override("font_color", InkTheme.GOLD_BRIGHT)
+	name_h.add_child(nl)
+
+	var tr: Dictionary = res.get("trait", {})
+	var can_in := bool(res.get("can_inner", false))
+	var gate_txt := "[color=#6eb5a0]达到紫品以上，可直入内门或先在外门历练[/color]" if can_in else "[color=#6eb5ff]根骨为蓝品，须先拜入外门打磨（紫品及以上方可入内门）[/color]"
+	var det_bb := (
+		"问仙骰点数：[color=#f2c96b]%s = %d 点[/color]\n"
+		+ "先天特质：[color=#e4be73]%s[/color]（[color=#6eb5a0]%s[/color]）\n"
+		+ "%s\n"
+		+ "[color=#c2b59d]%s[/color]"
+	) % [roll_str, int(res.get("total", 0)), str(tr.get("name", "")), str(tr.get("desc", "")), gate_txt, str(tier.get("desc", ""))]
+	info_v.add_child(InkTheme.make_rich(det_bb, 13))
+
+	cv.add_child(InkTheme.make_divider())
+
+	var btn_row := HBoxContainer.new()
+	btn_row.add_theme_constant_override("separation", 10)
+	cv.add_child(btn_row)
+
+	var specs := [["outer_disciple", "暂入外门历练" if can_in else "拜入外门弟子", "primary"]]
+	if can_in:
+		specs.append(["inner_sword", "直入内门剑修", "gold"])
+		specs.append(["inner_tank", "直入内门体修", "gold"])
+		specs.append(["inner_talisman", "直入内门符修", "gold"])
+
+	for sp in specs:
+		var ab := Button.new()
+		ab.text = sp[1]
+		ab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		ab.custom_minimum_size = Vector2(0, 44)
+		InkTheme.apply_button_variant(ab, sp[2])
+		InkTheme.bind_button_juice(ab)
+		ab.pressed.connect(func():
+			var out_msg := GameState.assign_recruited_disciple(res, sp[0])
+			msg.text = out_msg
+			AudioMgr.play_sfx("alchemy_done", -4.0, 0.03)
+			rebuild_cb.call()
+		)
+		btn_row.add_child(ab)
+
+	if with_anim:
+		card.pivot_offset = Vector2(420, 120)
+		card.scale = Vector2(0.72, 0.72)
+		card.modulate = Color(1.3, 1.3, 1.3, 0.0)
+		var tw := create_tween().set_parallel(true)
+		tw.tween_property(card, "scale", Vector2.ONE, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.tween_property(card, "modulate", Color.WHITE, 0.24)

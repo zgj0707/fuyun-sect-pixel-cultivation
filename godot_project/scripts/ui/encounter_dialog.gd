@@ -109,18 +109,21 @@ func _ready() -> void:
 			loot_names.append(str(GameState.ITEM_DEFS[lid].name))
 	var loot_str := "、".join(loot_names) if loot_names.size() > 0 else "灵材"
 
-	var quote := Label.new()
-	quote.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	quote.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	quote.add_theme_font_size_override("font_size", 15)
-	quote.add_theme_color_override("font_color", InkTheme.INK_DARK)
-	quote.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0))
-	quote.text = "【神识侦查】\n%s\n\n【预期战利品】%d 灵石、修为灵气、%s" % [
+	var quote_card := PanelContainer.new()
+	quote_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	InkTheme.apply_card_panel(quote_card, InkTheme.GOLD, 12.0)
+	cv.add_child(quote_card)
+	var q_bb := (
+		"[b][color=#e4be73]神识侦查[/color][/b]\n"
+		+ "[color=#efe6d5]%s[/color]\n\n"
+		+ "[b][color=#e4be73]预期战利品[/color][/b]  "
+		+ "[color=#f2c96b]%d 灵石[/color]   [color=#6eb5a0]修为灵气[/color]   [color=#9cdcf2]%s[/color]"
+	) % [
 		str(_enemy_group.get("formation_hint", "")),
 		int(_enemy_group.get("reward_stones", 150)),
 		loot_str
 	]
-	cv.add_child(quote)
+	quote_card.add_child(InkTheme.make_rich(q_bb, 14))
 
 	var rk := str(_enemy_group.get("role_key", "demon"))
 	var e_port_key := "portrait_demon" if rk == "demon" else ("portrait_enemy_sect" if rk == "enemy_sect" else "portrait_beast")
