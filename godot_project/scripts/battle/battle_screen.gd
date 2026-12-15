@@ -190,21 +190,20 @@ func _spawn_units() -> void:
 				uid_rosters.append(rd)
 		for i in range(cnt):
 			var rd_entry: Dictionary = uid_rosters[i] if i < uid_rosters.size() else {}
-			var r_realm := int(rd_entry.get("realm_idx", 0))
-			var t_id := str(rd_entry.get("talent_id", "blue"))
-			var talent_mult := 1.24 if t_id == "red" else (1.14 if t_id == "gold" else (1.06 if t_id == "purple" else 1.0))
-			var personal_mult := (1.0 + float(r_realm) * 0.08) * talent_mult
+			var r_stats: Dictionary = {}
+			if not rd_entry.is_empty():
+				r_stats = GameState.get_roster_disciple_stats(rd_entry)
 			var base_x := 500.0 if def.role == "tank" else (410.0 if def.role == "sword" else 330.0)
 			var slot := Vector2(base_x - float(int(i / 5)) * 46.0, 210.0 + float(i % 5) * 54.0)
-			var hp_mult := (1.0 + float(GameState.spell_levels.get("body_forge", 0)) * 0.05 + float(GameState.spirit_root.get("hp_pct", 0.0)) + float(lin.get("hp_pct", 0.0)) + float(bty.get("hp_pct", 0.0)) + float(res.get("hp_pct", 0.0)) + float(tb.get("hp_pct", 0.0)) + float(tsyn.get("hp_pct", 0.0))) * personal_mult
+			var hp_mult: float = (1.0 + float(GameState.spell_levels.get("body_forge", 0)) * 0.05 + float(GameState.spirit_root.get("hp_pct", 0.0)) + float(lin.get("hp_pct", 0.0)) + float(bty.get("hp_pct", 0.0)) + float(res.get("hp_pct", 0.0)) + float(tb.get("hp_pct", 0.0)) + float(tsyn.get("hp_pct", 0.0)))
 			if GameState.destiny.id == "xuangui":
 				hp_mult += 0.12
-			var max_hp := int(float(def.hp) * hp_mult)
-			var atk_mult := (1.0 + float(lin.get("atk_pct", 0.0)) + float(bty.get("atk_pct", 0.0)) + float(res.get("atk_pct", 0.0)) + float(tb.get("all_atk_pct", 0.0)) + float(tsyn.get("atk_pct", 0.0)) + float(grand_lv) * 0.06) * personal_mult
+			var max_hp: int = int(float(r_stats.get("hp", def.hp)) * hp_mult)
+			var atk_mult: float = (1.0 + float(lin.get("atk_pct", 0.0)) + float(bty.get("atk_pct", 0.0)) + float(res.get("atk_pct", 0.0)) + float(tb.get("all_atk_pct", 0.0)) + float(tsyn.get("atk_pct", 0.0)) + float(grand_lv) * 0.06)
 			if def.role == "sword":
 				atk_mult += float(tb.get("sword_atk_pct", 0.0))
-			var unit_atk := int(round(float(def.atk) * atk_mult))
-			var unit_def := int(def.def) + int(GameState.spell_levels.get("iron_armor", 0)) * 3 + int(lin.get("def_flat", 0)) + int(tb.get("all_def_flat", 0)) + grand_lv * 2
+			var unit_atk: int = int(round(float(r_stats.get("atk", def.atk)) * atk_mult))
+			var unit_def: int = int(r_stats.get("def", def.def)) + int(GameState.spell_levels.get("iron_armor", 0)) * 3 + int(lin.get("def_flat", 0)) + int(tb.get("all_def_flat", 0)) + grand_lv * 2
 			var u_d := _make_unit_dict(
 				"%s_%d" % [uid, i], uid, str(rd_entry.get("name", def.name)), "ally", false, def.role, float(def.range),
 				max_hp, unit_atk, unit_def,
@@ -213,6 +212,7 @@ func _spawn_units() -> void:
 			u_d["shield_hp"] = float(max_hp) * shield_pct
 			if not rd_entry.is_empty():
 				u_d["roster_id"] = str(rd_entry.id)
+				u_d["personal_crit"] = float(r_stats.get("crit_bonus", 0.0))
 			_canvas.units.append(u_d)
 
 	var wscale: float = float(_enemy_group.get("wave_scale", 1.0))
@@ -1304,6 +1304,7 @@ func _perform_attack(u: Dictionary, target: Dictionary, targets: Array[Dictionar
 		dmg *= 1.32
 
 	var crit_chance := 0.15 + float(dh.crit_bonus) + float(GameState.spirit_root.get("crit_bonus", 0.0)) + float(bty.get("crit_bonus", 0.0)) + float(res.get("crit_bonus", 0.0)) + float(tb.get("crit_pair", 0.0))
+	crit_chance += float(u.get("personal_crit", 0.0))
 	if u.team == "ally" and (u.role == "sword" or u.is_leader):
 		crit_chance += float(GameState.spell_levels.get("sword_crit", 0)) * 0.07
 		if tower_mod == "sword_echo":
@@ -1490,7 +1491,7 @@ func _update_hud_numbers(delta: float = 0.016) -> void:
 	for uid in _squad_cards:
 		var alive_n := 0
 		var total_hp := 0.0
-		var max_hp := 0.0
+		var max_hp: int = 0.0
 		for u in _canvas.units:
 			if u.team == "ally" and u.unit_id == uid:
 				max_hp += float(u.max_hp)

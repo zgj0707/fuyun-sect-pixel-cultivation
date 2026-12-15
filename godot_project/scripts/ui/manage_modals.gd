@@ -19,6 +19,7 @@ var _selected_beauty: String = "su_qingli"
 var _selected_lineage_id: String = ""
 var _selected_roster_id: String = ""
 var _demote_confirm_rid: String = ""
+var _roster_cult_tab: String = "qi"
 var _selected_master_id: String = "leader"
 var _recruit_candidates: Array[Dictionary] = []
 var _feedback_lbl: Label
@@ -836,6 +837,9 @@ func _render_sect() -> void:
 		th.add_child(nl)
 		th.add_child(InkTheme.make_badge(str(tdef.short), tcol))
 		th.add_child(InkTheme.make_badge(str(udef.name), InkTheme.JADE_LIGHT))
+		var status: String = _roster_status(rd)
+		var status_color: Color = InkTheme.GOLD_BRIGHT if str(rd.get("mentor_mode", "none")) == "player" else (InkTheme.JADE_LIGHT if str(rd.get("mentor_mode", "none")) == "auto" else Color("8295a5"))
+		th.add_child(InkTheme.make_badge(status, status_color))
 		if bool(rd.get("wounded", false)):
 			th.add_child(InkTheme.make_badge("重伤", InkTheme.CINNABAR, InkTheme.PAPER))
 
@@ -911,6 +915,47 @@ func _render_sect() -> void:
 		], 13
 	))
 
+	var inner: bool = GameState.is_inner_or_above(cur_uid)
+	var stats: Dictionary = GameState.get_roster_disciple_stats(sel_d)
+	rv.add_child(InkTheme.make_rich("[b]%s[/b]  气血 %d  |  攻击 %d  |  防御 %d" % ["实时三维" if inner else "外门三维", int(stats.get("hp", 0)), int(stats.get("atk", 0)), int(stats.get("def", 0))], 14))
+	if not inner:
+		rv.add_child(InkTheme.make_rich("外门弟子仅以资质分配基础攻防血，晋升内门后解锁装备、功法、丹药与亲传养成", 13))
+	else:
+		var mode: String = str(sel_d.get("mentor_mode", "none"))
+		var status_text: String = "内门自由修炼"
+		if mode == "player":
+			status_text = "掌门亲传（每日自主悟道+12，全属性+8%，战功+25%）"
+		elif mode == "auto":
+			var mentor: Dictionary = GameState.get_roster_disciple(str(sel_d.get("mentor_id", "")))
+			status_text = "拜入【%s】自动养成" % str(mentor.get("name", "未知"))
+		rv.add_child(InkTheme.make_rich("[b]亲传与托管[/b]\n" + status_text, 13))
+		var rid: String = rid_safe(sel_d)
+		if mode != "player":
+			_roster_action(rv, "收为掌门亲传（%d/%d）" % [GameState.get_player_direct_disciples().size(), GameState.get_max_direct_disciples()], func(): return GameState.set_roster_as_player_direct(rid))
+		for master in GameState.get_player_direct_disciples():
+			var mid: String = str(master.get("id", ""))
+			if mid != rid:
+				_roster_action(rv, "拜入【%s】自动养成" % str(master.get("name", "")), func(): return GameState.assign_roster_to_mentor(rid, mid))
+		if mode != "none":
+			_roster_action(rv, "解除亲传/托管", func(): return GameState.unassign_roster_mentor(rid))
+		if str(sel_d.get("last_auto_log", "")) != "":
+			rv.add_child(InkTheme.make_rich("托管日志：" + str(sel_d.get("last_auto_log", "")), 12))
+		var tabs: HBoxContainer = HBoxContainer.new()
+		rv.add_child(tabs)
+		for spec in [["修为", "qi"], ["装备", "equip"], ["功法", "spell"], ["丹药", "pill"]]:
+			var tab: Button = Button.new()
+			tab.text = str(spec[0])
+			tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			InkTheme.apply_button_variant(tab, "gold" if _roster_cult_tab == str(spec[1]) else "default")
+			var key: String = str(spec[1])
+			tab.pressed.connect(func(): _roster_cult_tab = key; _render())
+			tabs.add_child(tab)
+		if _roster_cult_tab != "qi":
+			_render_roster_cultivation(rv, sel_d, _roster_cult_tab)
+			return
+		if mode == "player":
+			_roster_action(rv, "师尊传功（耗80灵石+40修为）", func(): return GameState.master_impart_roster_qi(rid))
+
 	var stat_c := PanelContainer.new()
 	InkTheme.apply_card_panel(stat_c, InkTheme.GOLD, 12.0)
 	rv.add_child(stat_c)
@@ -948,7 +993,7 @@ func _render_sect() -> void:
 	rv.add_child(bt_btn)
 
 	# 外门升为内门（需紫品及以上 + 80 功勋）
-	if cur_uid == "outer_disciple":
+	if not inner:
 		var can_in_tier := (str(sel_d.get("talent_id", "blue")) in ["purple", "gold", "red"])
 		var in_hdr := InkTheme.make_rich(
 			"[b][color=#e4be73]晋升内门[/color][/b]（需紫品及以上天资 + [color=#f2c96b]80 功勋[/color]）：" if can_in_tier else "[color=#6eb5ff]蓝品凡骨暂不可直入内门，需紫品及以上天资方能晋升[/color]", 13
@@ -989,7 +1034,7 @@ func _render_sect() -> void:
 		rv.add_child(eb)
 
 	# 降级为外门弟子（二次点击确认防误触）
-	if cur_uid != "outer_disciple":
+	if inner:
 		var sel_rid := rid_safe(sel_d)
 		var is_confirm := (_demote_confirm_rid == sel_rid)
 		var db := Button.new()
@@ -1008,6 +1053,67 @@ func _render_sect() -> void:
 			_render()
 		)
 		rv.add_child(db)
+
+func _roster_status(d: Dictionary) -> String:
+	if not GameState.is_inner_or_above(str(d.get("unit_id", ""))):
+		return "外门三维"
+	match str(d.get("mentor_mode", "none")):
+		"player": return "掌门亲传"
+		"auto":
+			var mentor: Dictionary = GameState.get_roster_disciple(str(d.get("mentor_id", "")))
+			return "随%s托管" % str(mentor.get("name", "未知"))
+	return "内门待授"
+
+func _roster_action(parent: Control, title: String, action: Callable) -> void:
+	var button: Button = Button.new()
+	button.text = title
+	button.custom_minimum_size = Vector2(0, 36)
+	InkTheme.apply_button_variant(button, "primary")
+	InkTheme.bind_button_juice(button)
+	button.pressed.connect(func(): _feedback_lbl.text = str(action.call()); _render())
+	parent.add_child(button)
+
+func _render_roster_cultivation(parent: VBoxContainer, d: Dictionary, tab: String) -> void:
+	var rid: String = rid_safe(d)
+	if tab == "equip":
+		var equipped: Dictionary = d.get("equip", {})
+		for spec in [["主兵器", "weapon"], ["护身法衣", "robe"], ["随身辅宝", "talisman"]]:
+			var slot: String = str(spec[1])
+			var worn: String = str(equipped.get(slot, ""))
+			var item: Dictionary = GameState.ITEM_DEFS.get(worn, {})
+			parent.add_child(InkTheme.make_rich("[b]%s[/b]：%s  气血+%d 攻击+%d 防御+%d" % [spec[0], str(item.get("name", "未装备")), int(item.get("hp", 0)), int(item.get("atk", 0)), int(item.get("def", 0))], 13))
+			if worn != "":
+				_roster_action(parent, "卸下", func(): return GameState.unequip_roster_item(rid, slot))
+			for entry in GameState.inventory:
+				var iid: String = str(entry.get("item_id", ""))
+				var candidate: Dictionary = GameState.ITEM_DEFS.get(iid, {})
+				var item_slot: String = str(candidate.get("slot", ""))
+				if int(entry.get("count", 0)) > 0 and (item_slot == slot or (slot == "talisman" and item_slot in ["array", "pet"])):
+					_roster_action(parent, "装备 %s（%d） 气血+%d 攻击+%d 防御+%d" % [str(candidate.get("name", iid)), int(entry.get("count", 0)), int(candidate.get("hp", 0)), int(candidate.get("atk", 0)), int(candidate.get("def", 0))], func(): return GameState.equip_roster_item(rid, slot, iid))
+	elif tab == "spell":
+		var spells: Dictionary = d.get("personal_spells", {})
+		var bonuses: Dictionary = {"sword_art": "攻击+5 暴击+2%", "body_forge": "气血+28", "talisman_art": "攻击+6", "iron_armor": "气血+12 防御+4", "turtle_array": "气血+18 防御+3", "vein_master": "气血+15 攻击+3"}
+		parent.add_child(InkTheme.make_rich("已修习 %d/2 门" % spells.size(), 13))
+		for spell_id in GameState.DISCIPLE_SPELL_IDS:
+			var lv: int = int(spells.get(spell_id, 0))
+			var spell_name: String = spell_id
+			for definition in GameState.SPELL_DEFS:
+				if str(definition.get("id", "")) == spell_id:
+					spell_name = str(definition.get("name", spell_id))
+			parent.add_child(InkTheme.make_rich("%s  Lv.%d/5  每重%s  消耗%d灵石 + %d功勋" % [spell_name, lv, bonuses.get(spell_id, ""), 50 + lv * 40, 15 + lv * 10], 13))
+			_roster_action(parent, "参悟/修炼", func(): return GameState.upgrade_roster_spell(rid, spell_id))
+	elif tab == "pill":
+		var counts: Dictionary = d.get("pill_counts", {})
+		for spec in [["qi_pill", "修为+90", "不限"], ["heal_pill", "治伤，气血+15", "5"], ["calm_pill", "攻击+3 防御+2", "5"], ["revive_pill", "治伤，寿限+15", "3"]]:
+			var pid: String = str(spec[0])
+			var quantity: int = 0
+			for entry in GameState.inventory:
+				if str(entry.get("item_id", "")) == pid:
+					quantity += int(entry.get("count", 0))
+			var pill: Dictionary = GameState.ITEM_DEFS.get(pid, {})
+			var used: String = "不限次数" if pid == "qi_pill" else "%d/%s" % [int(counts.get(pid, 0)), spec[2]]
+			parent.add_child(InkTheme.make_rich("%s  背包%d  已服%s  %s" % [str(pill.get("name", pid)), quantity, used, spec[1]], 13))
+			_roster_action(parent, "赐服丹药", func(): return GameState.feed_roster_pill(rid, pid))
 
 func rid_safe(d: Dictionary) -> String:
 	return str(d.get("id", ""))

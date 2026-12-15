@@ -897,6 +897,12 @@ func claim_vein(vein_id: String) -> String:
 func estimate_player_power() -> int:
 	var ls := get_leader_combat_stats()
 	var pwr: float = float(ls.hp) * 0.35 + float(ls.atk) * 6.0 + float(ls.def) * 4.0
+	if not sect_roster.is_empty():
+		for rd in sect_roster:
+			if not bool(rd.get("wounded", false)):
+				var stats: Dictionary = get_roster_disciple_stats(rd)
+				pwr += float(stats.hp) * 0.25 + float(stats.atk) * 4.0 + float(stats.def) * 3.0
+		return int(pwr)
 	for sq in squads:
 		var cnt: int = int(sq.count)
 		if cnt <= 0:
@@ -951,6 +957,25 @@ func get_total_wounded() -> int:
 		w += int(s.get("wounded", 0))
 	return w
 
+const DISCIPLE_SPELL_IDS: Array[String] = ["sword_art", "body_forge", "talisman_art", "iron_armor", "turtle_array", "vein_master"]
+
+func is_inner_or_above(unit_id: String) -> bool:
+	return unit_id != "outer_disciple"
+
+func _normalize_roster_disciple(d: Dictionary) -> Dictionary:
+	var defaults: Dictionary = {"mentor_mode": "none", "mentor_id": "", "equip": {"weapon": "", "robe": "", "talisman": ""}, "personal_spells": {}, "pill_counts": {"heal_pill": 0, "calm_pill": 0, "revive_pill": 0}, "pill_bonuses": {"hp": 0, "atk": 0, "def": 0}, "last_auto_log": ""}
+	for key in defaults:
+		if not d.has(key):
+			d[key] = defaults[key]
+		elif defaults[key] is Dictionary:
+			if not d[key] is Dictionary:
+				d[key] = defaults[key]
+			else:
+				for subkey in defaults[key]:
+					if not d[key].has(subkey):
+						d[key][subkey] = defaults[key][subkey]
+	return d
+
 func _make_roster_disciple(unit_id: String, d_name: String = "", talent_id: String = "", portrait: String = "", trait_name: String = "") -> Dictionary:
 	var rid := "r_%d" % _next_roster_id
 	_next_roster_id += 1
@@ -968,7 +993,7 @@ func _make_roster_disciple(unit_id: String, d_name: String = "", talent_id: Stri
 		tr_n = str(DISCIPLE_TRAITS[randi() % DISCIPLE_TRAITS.size()].name)
 	var tier_val := int(UNIT_DEFS.get(unit_id, {}).get("tier", 1))
 	var init_realm := clampi(tier_val - 1, 0, REALMS.size() - 1)
-	return {
+	return _normalize_roster_disciple({
 		"id": rid,
 		"name": final_name,
 		"portrait": pkey,
@@ -983,7 +1008,7 @@ func _make_roster_disciple(unit_id: String, d_name: String = "", talent_id: Stri
 		"battles": 0,
 		"trait_name": tr_n,
 		"wounded": false
-	}
+	})
 
 func sync_squads_from_roster() -> void:
 	var old_xp: Dictionary = {}
@@ -1303,6 +1328,7 @@ func gain_battle_rewards(won: bool, enemy_group: Dictionary, ally_losses_by_uid:
 				if str(rd.unit_id) == uid and not bool(rd.get("wounded", false)) and lost_rid_set.has(rid_str):
 					lost_rid_set.erase(rid_str)
 					if d_left > 0:
+						_cleanup_roster_departure(rd, true)
 						sect_roster.remove_at(i)
 						d_left -= 1
 					elif r_left > 0:
@@ -1316,6 +1342,7 @@ func gain_battle_rewards(won: bool, enemy_group: Dictionary, ally_losses_by_uid:
 				var rd: Dictionary = sect_roster[i]
 				if str(rd.unit_id) == uid and not bool(rd.get("wounded", false)):
 					if d_left > 0:
+						_cleanup_roster_departure(rd, true)
 						sect_roster.remove_at(i)
 						d_left -= 1
 					elif r_left > 0:
@@ -1366,6 +1393,9 @@ func gain_battle_rewards(won: bool, enemy_group: Dictionary, ally_losses_by_uid:
 		var share := (raw_dmg / active_dmg_sum) if active_dmg_sum > 0.0 else (1.0 / maxf(1.0, float(active_count)))
 		var d_qi := int(round((22.0 + float(kills) * 4.0) * (0.45 + share * 2.8)))
 		var d_merit := int(round((16.0 + (34.0 if won else 8.0)) * (0.35 + share * 3.2)))
+		if str(d.get("mentor_mode", "none")) == "player":
+			d_qi = int(round(float(d_qi) * 1.25))
+			d_merit = int(round(float(d_merit) * 1.25))
 		d["qi"] = int(d.get("qi", 0)) + d_qi
 		d["merit"] = int(d.get("merit", 0)) + d_merit
 		d["total_dmg"] = int(d.get("total_dmg", 0)) + int(ally_roster_dmg.get(rid, 0))
@@ -1435,6 +1465,7 @@ func advance_time(minutes_delta: float) -> void:
 	if day_minutes >= 24 * 60:
 		day_minutes -= 24 * 60
 		day_count += 1
+		_tick_daily_disciple_cultivation()
 		# 聚灵大阵每日自动产出
 		var arr_lv: int = int(sect_halls.get("spirit_array", 1))
 		spirit_stones += arr_lv * 35
@@ -1628,7 +1659,7 @@ func load_from_slot(slot: int) -> bool:
 	if typeof(sr_arr) == TYPE_ARRAY and (sr_arr as Array).size() > 0:
 		sect_roster.clear()
 		for rd in sr_arr:
-			sect_roster.append(rd)
+			sect_roster.append(_normalize_roster_disciple(rd))
 		sync_squads_from_roster()
 	else:
 		sect_roster.clear()
@@ -2504,6 +2535,7 @@ func demote_roster_to_outer(rid: String) -> String:
 	if str(d.get("unit_id", "")) == "outer_disciple":
 		return "已是外门弟子"
 	var old_name := str(UNIT_DEFS.get(str(d.unit_id), {}).get("name", "弟子"))
+	_cleanup_roster_departure(d, true)
 	d["unit_id"] = "outer_disciple"
 	sync_squads_from_roster()
 	chronicle.append("[宗门调任] %s 由【%s】降调为外门弟子重历修行。" % [str(d.name), old_name])
@@ -2540,3 +2572,257 @@ func promote_roster_to_elder(rid: String) -> String:
 	chronicle.append("[宗门封授] %s 战功赫赫，正式升职为【%s】！" % [str(d.name), str(nxt.name)])
 	state_changed.emit()
 	return "%s 正式升职为【%s】！" % [str(d.name), str(nxt.name)]
+
+
+func get_roster_disciple_stats(rd: Dictionary) -> Dictionary:
+	var unit: Dictionary = UNIT_DEFS.get(str(rd.get("unit_id", "")), {})
+	var mults: Dictionary = {"blue": 1.0, "purple": 1.12, "gold": 1.26, "red": 1.42}
+	var talent: float = float(mults.get(str(rd.get("talent_id", "blue")), 1.0))
+	var factor: float = talent * (1.0 + float(rd.get("realm_idx", 0)) * 0.1)
+	var hp: float = float(unit.get("hp", 100)) * factor
+	var atk: float = float(unit.get("atk", 15)) * factor
+	var defense: float = float(unit.get("def", 5)) * factor
+	var crit: float = 0.0
+	var inner: bool = is_inner_or_above(str(rd.get("unit_id", "")))
+	if inner:
+		_normalize_roster_disciple(rd)
+		for iid in rd.equip.values():
+			var item: Dictionary = ITEM_DEFS.get(str(iid), {})
+			hp += float(item.get("hp", 0))
+			atk += float(item.get("atk", 0))
+			defense += float(item.get("def", 0))
+		var spells: Dictionary = rd.personal_spells
+		var lv: int = int(spells.get("sword_art", 0))
+		atk += lv * 5
+		crit += lv * 0.02
+		hp += int(spells.get("body_forge", 0)) * 28 + int(spells.get("iron_armor", 0)) * 12 + int(spells.get("turtle_array", 0)) * 18 + int(spells.get("vein_master", 0)) * 15
+		atk += int(spells.get("talisman_art", 0)) * 6 + int(spells.get("vein_master", 0)) * 3
+		defense += int(spells.get("iron_armor", 0)) * 4 + int(spells.get("turtle_array", 0)) * 3
+		var bonus: Dictionary = rd.pill_bonuses
+		hp += int(bonus.get("hp", 0))
+		atk += int(bonus.get("atk", 0))
+		defense += int(bonus.get("def", 0))
+		if str(rd.mentor_mode) == "player":
+			hp *= 1.08
+			atk *= 1.08
+			defense *= 1.08
+	return {"hp": int(hp), "atk": int(atk), "def": int(defense), "crit_bonus": crit, "is_inner": inner, "talent_mult": talent}
+
+func get_player_direct_disciples() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for d in sect_roster:
+		if str(d.get("mentor_mode", "none")) == "player":
+			result.append(d)
+	return result
+
+func get_max_direct_disciples() -> int:
+	return int(get_sect_rank_def().get("max_disciples", 3))
+
+func _clear_mentored(rid: String) -> void:
+	for d in sect_roster:
+		if str(d.get("mentor_mode", "none")) == "auto" and str(d.get("mentor_id", "")) == rid:
+			d["mentor_mode"] = "none"
+			d["mentor_id"] = ""
+
+func _cleanup_roster_departure(rd: Dictionary, return_equip: bool) -> void:
+	_normalize_roster_disciple(rd)
+	if return_equip:
+		for slot in rd.equip:
+			var iid: String = str(rd.equip[slot])
+			if iid != "":
+				add_item(iid)
+			rd.equip[slot] = ""
+	_clear_mentored(str(rd.get("id", "")))
+	rd["mentor_mode"] = "none"
+	rd["mentor_id"] = ""
+
+func set_roster_as_player_direct(rid: String) -> String:
+	var d: Dictionary = get_roster_disciple(rid)
+	if d.is_empty() or not is_inner_or_above(str(d.get("unit_id", ""))):
+		return "仅内门及以上弟子可拜师"
+	if str(d.get("mentor_mode", "none")) == "player":
+		return "该弟子已是亲传"
+	if get_player_direct_disciples().size() >= get_max_direct_disciples():
+		return "亲传弟子名额已满"
+	d["mentor_mode"] = "player"
+	d["mentor_id"] = ""
+	state_changed.emit()
+	return "已收为掌门亲传"
+
+func assign_roster_to_mentor(rid: String, mentor_rid: String) -> String:
+	var d: Dictionary = get_roster_disciple(rid)
+	var mentor: Dictionary = get_roster_disciple(mentor_rid)
+	if rid == mentor_rid or d.is_empty() or mentor.is_empty() or not is_inner_or_above(str(d.get("unit_id", ""))) or not is_inner_or_above(str(mentor.get("unit_id", ""))) or str(mentor.get("mentor_mode", "none")) != "player":
+		return "只能拜其他掌门亲传为师，且须为内门弟子"
+	if str(d.get("mentor_mode", "none")) == "player":
+		_clear_mentored(rid)
+	d["mentor_mode"] = "auto"
+	d["mentor_id"] = mentor_rid
+	state_changed.emit()
+	return "已安排师父托管"
+
+func unassign_roster_mentor(rid: String) -> String:
+	var d: Dictionary = get_roster_disciple(rid)
+	if d.is_empty():
+		return "未找到该弟子"
+	if str(d.get("mentor_mode", "none")) == "player":
+		_clear_mentored(rid)
+	d["mentor_mode"] = "none"
+	d["mentor_id"] = ""
+	state_changed.emit()
+	return "已解除师承"
+
+func master_impart_roster_qi(rid: String) -> String:
+	var d: Dictionary = get_roster_disciple(rid)
+	if d.is_empty() or not is_inner_or_above(str(d.get("unit_id", ""))) or str(d.get("mentor_mode", "none")) != "player":
+		return "仅掌门亲传可接受传功"
+	if spirit_stones < 80 or cultivation_qi < 40:
+		return "灵石或掌门修为不足"
+	spirit_stones -= 80
+	cultivation_qi -= 40
+	d["qi"] = int(d.get("qi", 0)) + 75
+	d["merit"] = int(d.get("merit", 0)) + 10
+	state_changed.emit()
+	return "传功成功"
+
+func equip_roster_item(rid: String, slot_key: String, item_id: String) -> String:
+	var d: Dictionary = get_roster_disciple(rid)
+	if d.is_empty() or not is_inner_or_above(str(d.get("unit_id", ""))):
+		return "仅内门及以上弟子可装备"
+	var item: Dictionary = ITEM_DEFS.get(item_id, {})
+	var slot: String = str(item.get("slot", ""))
+	if not slot_key in ["weapon", "robe", "talisman"] or not (slot == slot_key or (slot_key == "talisman" and slot in ["array", "pet"])):
+		return "装备与法位不匹配"
+	if not remove_item(item_id):
+		return "乾坤袋中无此物"
+	_normalize_roster_disciple(d)
+	var old: String = str(d.equip.get(slot_key, ""))
+	d.equip[slot_key] = item_id
+	if old != "":
+		add_item(old)
+	state_changed.emit()
+	return "装备成功"
+
+func unequip_roster_item(rid: String, slot_key: String) -> String:
+	var d: Dictionary = get_roster_disciple(rid)
+	if d.is_empty() or not is_inner_or_above(str(d.get("unit_id", ""))):
+		return "仅内门及以上弟子可卸装"
+	_normalize_roster_disciple(d)
+	if not slot_key in ["weapon", "robe", "talisman"] or str(d.equip.get(slot_key, "")) == "":
+		return "该法位没有装备"
+	var old: String = str(d.equip[slot_key])
+	d.equip[slot_key] = ""
+	add_item(old)
+	state_changed.emit()
+	return "已卸下装备"
+
+func upgrade_roster_spell(rid: String, spell_id: String) -> String:
+	var d: Dictionary = get_roster_disciple(rid)
+	if d.is_empty() or not is_inner_or_above(str(d.get("unit_id", ""))):
+		return "仅内门及以上弟子可修习功法"
+	if not spell_id in DISCIPLE_SPELL_IDS:
+		return "未知功法"
+	_normalize_roster_disciple(d)
+	var spells: Dictionary = d.personal_spells
+	var lv: int = int(spells.get(spell_id, 0))
+	if lv >= 5 or (lv == 0 and spells.size() >= 2):
+		return "功法已满级或已修习两门"
+	var cost: int = 50 + lv * 40
+	var merit: int = 15 + lv * 10
+	if spirit_stones < cost or int(d.get("merit", 0)) < merit:
+		return "灵石或弟子功勋不足"
+	spirit_stones -= cost
+	d["merit"] = int(d.get("merit", 0)) - merit
+	spells[spell_id] = lv + 1
+	state_changed.emit()
+	return "功法修习成功"
+
+func feed_roster_pill(rid: String, pill_id: String) -> String:
+	var d: Dictionary = get_roster_disciple(rid)
+	if d.is_empty() or not is_inner_or_above(str(d.get("unit_id", ""))):
+		return "仅内门及以上弟子可服丹"
+	if not pill_id in ["qi_pill", "heal_pill", "calm_pill", "revive_pill"]:
+		return "此丹不可用于弟子"
+	_normalize_roster_disciple(d)
+	var counts: Dictionary = d.pill_counts
+	var limit: int = 3 if pill_id == "revive_pill" else 5
+	if pill_id != "qi_pill" and int(counts.get(pill_id, 0)) >= limit:
+		return "服用次数已达上限"
+	if not remove_item(pill_id):
+		return "乾坤袋中无此丹"
+	if pill_id != "qi_pill":
+		counts[pill_id] = int(counts.get(pill_id, 0)) + 1
+	match pill_id:
+		"qi_pill": d["qi"] = int(d.get("qi", 0)) + 90
+		"heal_pill":
+			d["wounded"] = false
+			d.pill_bonuses["hp"] = int(d.pill_bonuses.get("hp", 0)) + 15
+		"calm_pill":
+			d.pill_bonuses["atk"] = int(d.pill_bonuses.get("atk", 0)) + 3
+			d.pill_bonuses["def"] = int(d.pill_bonuses.get("def", 0)) + 2
+		"revive_pill":
+			d["wounded"] = false
+			d["lifespan"] = int(d.get("lifespan", 120)) + 15
+			d["qi"] = int(d.get("qi", 0)) + 120
+	sync_squads_from_roster()
+	state_changed.emit()
+	return "服丹成功"
+
+func _tick_daily_disciple_cultivation() -> void:
+	for d in sect_roster:
+		var mode: String = str(d.get("mentor_mode", "none"))
+		if mode == "player":
+			d["qi"] = int(d.get("qi", 0)) + 12
+		elif mode == "auto":
+			var mentor: Dictionary = get_roster_disciple(str(d.get("mentor_id", "")))
+			if mentor.is_empty() or str(mentor.get("mentor_mode", "none")) != "player" or not is_inner_or_above(str(d.get("unit_id", ""))):
+				d["mentor_mode"] = "none"
+				d["mentor_id"] = ""
+				continue
+			_normalize_roster_disciple(d)
+			var rid: String = str(d.id)
+			var gain: int = 16 + int(mentor.get("realm_idx", 0)) * 8 + int(sect_halls.get("preach_hall", 1)) * 5
+			d["qi"] = int(d.get("qi", 0)) + gain
+			var logs: Array[String] = ["修为 +%d" % gain]
+			for slot in ["weapon", "robe", "talisman"]:
+				if str(d.equip.get(slot, "")) != "":
+					continue
+				var best: String = ""
+				var score: float = -1.0
+				for entry in inventory:
+					var iid: String = str(entry.get("item_id", ""))
+					var item: Dictionary = ITEM_DEFS.get(iid, {})
+					var item_slot: String = str(item.get("slot", ""))
+					if int(entry.get("count", 0)) <= 0 or not (item_slot == slot or (slot == "talisman" and item_slot in ["array", "pet"])):
+						continue
+					var value: float = float(item.get("hp", 0)) * 0.25 + float(item.get("atk", 0)) * 4.0 + float(item.get("def", 0)) * 3.0
+					if value > score:
+						score = value
+						best = iid
+				if best != "":
+					equip_roster_item(rid, slot, best)
+					logs.append("装备 " + best)
+			if bool(d.get("wounded", false)):
+				var healed: String = feed_roster_pill(rid, "heal_pill")
+				if healed != "服丹成功":
+					healed = feed_roster_pill(rid, "revive_pill")
+				if healed == "服丹成功":
+					logs.append("疗伤")
+			var realm: int = int(d.get("realm_idx", 0))
+			if realm < REALMS.size() - 1:
+				var req: int = int(REALMS[realm].req_qi)
+				if int(d.qi) < req and int(d.qi) + 90 >= req and feed_roster_pill(rid, "qi_pill") == "服丹成功":
+					logs.append("服用聚气丹")
+				if int(d.qi) >= req and int(d.get("merit", 0)) >= 30:
+					logs.append(breakthrough_roster_disciple(rid))
+			if spirit_stones >= 360:
+				var preferred: String = "sword_art"
+				if str(d.unit_id) == "inner_tank":
+					preferred = "body_forge"
+				elif str(d.unit_id) == "inner_talisman":
+					preferred = "talisman_art"
+				if not d.personal_spells.is_empty() and not d.personal_spells.has(preferred) and d.personal_spells.size() >= 2:
+					preferred = str(d.personal_spells.keys()[0])
+				if upgrade_roster_spell(rid, preferred) == "功法修习成功":
+					logs.append("修习 " + preferred)
+			d["last_auto_log"] = "；".join(logs)

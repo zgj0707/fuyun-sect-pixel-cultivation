@@ -218,6 +218,29 @@ func _init() -> void:
 			mm._render()
 			await create_timer(0.25).timeout
 			await _snap("31_sect_disciple_roster.png")
+			# 15c. v2.1.0 外门三维展示 + 内门四维养成与亲传/托管界面
+			mm._render()
+			await create_timer(0.15).timeout
+			await _snap("33_outer_disciple_stats.png")
+
+			var inner_d: Dictionary = {}
+			for rd_i in gs.sect_roster:
+				if gs.is_inner_or_above(str(rd_i.get("unit_id", ""))):
+					inner_d = rd_i
+					break
+			if not inner_d.is_empty():
+				var irid: String = str(inner_d.get("id", ""))
+				inner_d["merit"] = 260
+				inner_d["qi"] = 180
+				gs.set_roster_as_player_direct(irid)
+				gs.add_item("iron_sword", 1)
+				gs.equip_roster_item(irid, "weapon", "iron_sword")
+				gs.upgrade_roster_spell(irid, "sword_art")
+				mm._selected_roster_id = irid
+				mm._roster_cult_tab = "equip"
+				mm._render()
+				await create_timer(0.2).timeout
+				await _snap("32_inner_disciple_cultivation.png")
 		for c in world3._modal_layer.get_children():
 			c.queue_free()
 

@@ -316,6 +316,75 @@ func _init() -> void:
 			outer_cnt += int(sq.get("count", 0))
 	assert(outer_cnt >= 1, "sync_squads_from_roster should keep outer_disciple count synced")
 
+	# 11. v2.1.0 外门三维 vs 内门四维精养 + 掌门亲传与拜师自动托管
+	gs.new_game_defaults()
+	var outer_blue: Dictionary = gs._make_roster_disciple("outer_disciple", "外门蓝", "blue", "portrait_male", "剑心通明")
+	var outer_red: Dictionary = gs._make_roster_disciple("outer_disciple", "外门红", "red", "portrait_male", "剑心通明")
+	var st_ob: Dictionary = gs.get_roster_disciple_stats(outer_blue)
+	var st_or: Dictionary = gs.get_roster_disciple_stats(outer_red)
+	assert(not bool(st_ob.get("is_inner", true)) and int(st_or.get("atk", 0)) > int(st_ob.get("atk", 0)), "Outer disciple 3-stats must scale with talent")
+	gs.sect_roster.append(outer_blue)
+	var ob_rid: String = str(outer_blue.get("id", ""))
+	gs.add_item("iron_sword", 2)
+	assert(gs.equip_roster_item(ob_rid, "weapon", "iron_sword").find("内门") >= 0, "Outer disciple must be blocked from equip")
+	assert(gs.upgrade_roster_spell(ob_rid, "sword_art").find("内门") >= 0, "Outer disciple must be blocked from spell")
+	assert(gs.feed_roster_pill(ob_rid, "qi_pill").find("内门") >= 0, "Outer disciple must be blocked from pill")
+
+	# 内门亲传与托管
+	var mentor_d: Dictionary = gs._make_roster_disciple("inner_sword", "大师兄", "gold", "portrait_male", "剑心通明")
+	var app_d: Dictionary = gs._make_roster_disciple("inner_tank", "小师妹", "purple", "portrait_female", "玄龟甲骨")
+	mentor_d["merit"] = 300
+	app_d["merit"] = 300
+	gs.sect_roster.append(mentor_d)
+	gs.sect_roster.append(app_d)
+	var m_rid: String = str(mentor_d.get("id", ""))
+	var a_rid: String = str(app_d.get("id", ""))
+	var pd_msg: String = gs.set_roster_as_player_direct(m_rid)
+	assert(str(mentor_d.get("mentor_mode", "")) == "player", "set_roster_as_player_direct failed: " + pd_msg)
+	var am_msg: String = gs.assign_roster_to_mentor(a_rid, m_rid)
+	assert(str(app_d.get("mentor_mode", "")) == "auto" and str(app_d.get("mentor_id", "")) == m_rid, "assign_roster_to_mentor failed: " + am_msg)
+
+	# 装备/功法/丹药四维养成
+	var inv_cnt := func(iid: String) -> int:
+		var tot: int = 0
+		for it in gs.inventory:
+			if str(it.get("item_id", "")) == iid:
+				tot += int(it.get("count", 0))
+		return tot
+	var st_before: Dictionary = gs.get_roster_disciple_stats(mentor_d)
+	var bag_sw_before: int = inv_cnt.call("iron_sword")
+	gs.equip_roster_item(m_rid, "weapon", "iron_sword")
+	assert(inv_cnt.call("iron_sword") == bag_sw_before - 1, "Equipping should consume 1 item from bag")
+	gs.upgrade_roster_spell(m_rid, "sword_art")
+	gs.add_item("calm_pill", 1)
+	gs.feed_roster_pill(m_rid, "calm_pill")
+	var st_after: Dictionary = gs.get_roster_disciple_stats(mentor_d)
+	assert(int(st_after.get("atk", 0)) > int(st_before.get("atk", 0)), "Equip+spell+pill must raise inner disciple atk")
+	gs.unequip_roster_item(m_rid, "weapon")
+	assert(inv_cnt.call("iron_sword") == bag_sw_before, "Unequipping should return item to bag")
+
+	# 跨日自动养成：托管弟子修为增长 + 自动穿戴背包法宝 + 记录 last_auto_log
+	gs.add_item("cloud_robe", 1)
+	var a_qi_before: int = int(app_d.get("qi", 0))
+	gs.day_minutes = 23 * 60 + 50
+	gs.advance_time(20.0)
+	assert(int(app_d.get("qi", 0)) > a_qi_before, "Daily auto-cultivation should grant qi to mentored disciple")
+	assert(str(app_d.get("equip", {}).get("robe", "")) == "cloud_robe", "Daily auto-cultivation should auto-equip robe")
+	assert(str(app_d.get("last_auto_log", "")) != "", "Daily auto-cultivation should write last_auto_log")
+
+	# 降级外门：退还装备 + 解除名下徒弟托管
+	var bag_before_demote: int = inv_cnt.call("iron_sword")
+	gs.equip_roster_item(m_rid, "weapon", "iron_sword")
+	gs.demote_roster_to_outer(m_rid)
+	assert(inv_cnt.call("iron_sword") == bag_before_demote, "Demote must return equipped weapon to bag")
+	assert(str(app_d.get("mentor_mode", "")) == "none", "Demoting mentor must unassign apprentices")
+
+	# 存档读档保留新字段
+	assert(gs.save_to_slot(2), "Save slot 2 failed")
+	assert(gs.load_from_slot(2), "Load slot 2 failed")
+	var loaded_app: Dictionary = gs.get_roster_disciple(a_rid)
+	assert(str(loaded_app.get("equip", {}).get("robe", "")) == "cloud_robe", "Save/load must preserve disciple equip")
+
 	for _tmp in ["user://_smoke_save_1.json", "user://_smoke_save_2.json", "user://_smoke_settings.json"]:
 		if FileAccess.file_exists(_tmp):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(_tmp))
