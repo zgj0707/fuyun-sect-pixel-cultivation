@@ -440,7 +440,7 @@ var squads: Array[Dictionary] = [] # [{unit_id, count, wounded, xp}]
 
 var world_pos := Vector2(560, 420)
 var world_target := Vector2(560, 420)
-var world_paused: bool = true
+var world_paused: bool = false
 var world_speed: float = 1.0
 var camping_minutes: float = 0.0
 var world_wave: int = 1
@@ -448,6 +448,7 @@ var world_wave: int = 1
 var settlements: Array[Dictionary] = []
 var world_enemies: Array[Dictionary] = []
 var bounties: Array[Dictionary] = []
+var tutorial_done: bool = false
 var rumors: Array[String] = []
 var controlled_veins: Dictionary = {} # vein_id -> {claimed: bool, stored_stones: int, stored_qi: int}
 var sect_halls: Dictionary = {
@@ -477,6 +478,7 @@ func _ready() -> void:
 	new_game_defaults()
 
 func new_game_defaults() -> void:
+	tutorial_done = false
 	spirit_stones = int(destiny.get("start_stones", 1500))
 	dao_heart = 76
 	reputation = 5
@@ -572,7 +574,7 @@ func new_game_defaults() -> void:
 func _init_world() -> void:
 	world_pos = Vector2(560, 420)
 	world_target = world_pos
-	world_paused = true
+	world_paused = false
 	settlements = [
 		{"id": "fuyun", "name": "浮云山门", "type": "sect", "pos": Vector2(560, 420), "desc": "浮云宗祖庭道场，内设收徒堂、炼丹房与护山灵泉。"},
 		{"id": "qingyun_market", "name": "青云坊市", "type": "market", "pos": Vector2(960, 260), "desc": "散修云集的山麓坊市，珍宝阁与除魔悬赏榜人声鼎沸。"},
@@ -1637,7 +1639,7 @@ func save_to_slot(slot: int) -> bool:
 		"equipped": equipped, "artifact_refine": artifact_refine,
 		"inventory": inventory, "squads": squads, "sect_roster": sect_roster, "next_roster_id": _next_roster_id,
 		"world_pos": [world_pos.x, world_pos.y], "world_wave": world_wave,
-		"quests": quests, "bounties": bounties, "controlled_veins": controlled_veins,
+		"tutorial_done": tutorial_done, "quests": quests, "bounties": bounties, "controlled_veins": controlled_veins,
 		"sect_halls": sect_halls, "tribulation_pity": tribulation_pity
 	}
 	var f := FileAccess.open(SAVE_PATH_FMT % slot, FileAccess.WRITE)
@@ -1734,6 +1736,7 @@ func load_from_slot(slot: int) -> bool:
 	world_pos = Vector2(float(wp[0]), float(wp[1]))
 	world_target = world_pos
 	world_wave = int(d.get("world_wave", 1))
+	tutorial_done = bool(d.get("tutorial_done", true))
 	quests = d.get("quests", quests)
 	bounties.clear()
 	for b in d.get("bounties", []):
@@ -2892,3 +2895,27 @@ func _tick_daily_disciple_cultivation() -> void:
 				if upgrade_roster_spell(rid, preferred) == "功法修习成功":
 					logs.append("修习 " + preferred)
 			d["last_auto_log"] = "；".join(logs)
+
+func complete_tutorial() -> String:
+	if not tutorial_done:
+		tutorial_done = true
+		spirit_stones += 200
+		add_item("qi_pill", 1)
+		state_changed.emit()
+		return "教程完成，获得 200 灵石和聚气丹 1 枚！"
+	return "新手教程已完成，入门赠礼已领取。"
+
+func get_active_tracked_tasks() -> Array[Dictionary]:
+	var tasks: Array[Dictionary] = []
+	if can_breakthrough():
+		tasks.append({"id": "bt_ready", "title": "修为圆满 可突破境界", "progress": "%d/%d" % [cultivation_qi, int(get_realm_info().req_qi)], "done": false, "action_type": "modal", "action_arg": "spells"})
+	for milestone in [["first_win", "首战告捷"], ["craft_pill", "宗门炼丹"]]:
+		var done: bool = bool(quests.get(milestone[0], false))
+		tasks.append({"id": milestone[0], "title": milestone[1], "progress": "1/1" if done else "0/1", "done": done, "action_type": "hint", "action_arg": milestone[0]})
+	for b in bounties:
+		var accepted: bool = bool(b.get("accepted", false))
+		var done: bool = bool(b.get("done", false))
+		if not accepted:
+			continue
+		tasks.append({"id": str(b.get("id", "")), "title": str(b.get("title", "悬赏")), "progress": "%d/%d" % [int(done), 1], "done": done, "claimed": false, "reward_stones": int(b.get("reward", 0)), "action_type": "claim" if done else "hint", "action_arg": str(b.get("id", ""))})
+	return tasks

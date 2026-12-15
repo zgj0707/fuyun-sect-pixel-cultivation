@@ -82,7 +82,7 @@
       "format": "png",
       "width": 1920,
       "height": 1080,
-      "file_size": 420235,
+      "file_size": 439520,
       "valid": true,
       "upload_command": "taptap-cli upload \"docs\\store_assets\\screenshots\\screenshot_01_world.png\" --app-id \u003capp-id\u003e --dev-id \u003cdeveloper-id\u003e --idempotency-key \u003cstable-image-intent-key\u003e --yes"
     },
@@ -102,7 +102,7 @@
       "format": "png",
       "width": 1920,
       "height": 1080,
-      "file_size": 375063,
+      "file_size": 382285,
       "valid": true,
       "upload_command": "taptap-cli upload \"docs\\store_assets\\screenshots\\screenshot_03_roster.png\" --app-id \u003capp-id\u003e --dev-id \u003cdeveloper-id\u003e --idempotency-key \u003cstable-image-intent-key\u003e --yes"
     },

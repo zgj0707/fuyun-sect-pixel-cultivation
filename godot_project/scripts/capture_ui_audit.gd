@@ -19,6 +19,7 @@ func _init() -> void:
 
 	# 1. 主菜单
 	await _snap("01_title.png")
+	gs.tutorial_done = true
 
 	# 2. 九州大地图
 	main_scene.show_world_map(false)
@@ -255,6 +256,20 @@ func _init() -> void:
 		world3._open_save_menu("audio")
 		await create_timer(0.25).timeout
 		await _snap("35_settings_audio_sliders.png")
+		for c in world3._modal_layer.get_children():
+			c.queue_free()
+
+		# 15f. v2.3.0 修为满【可破境】金色按钮 + 左侧常驻「宗门待办」任务栏
+		gs.cultivation_qi = 260
+		world3._refresh_hud()
+		await create_timer(0.25).timeout
+		await _snap("36_world_quest_tracker_breakthrough.png")
+
+		# 15g. v2.3.0 五步新手教程弹窗
+		gs.tutorial_done = false
+		world3._show_tutorial_step(0)
+		await create_timer(0.25).timeout
+		await _snap("37_beginner_tutorial.png")
 		for c in world3._modal_layer.get_children():
 			c.queue_free()
 

@@ -429,6 +429,25 @@ func _init() -> void:
 	ink_pre.load_settings()
 	assert(absf(am2.bgm_volume - 0.45) < 0.02 and absf(am2.sfx_volume - 0.65) < 0.02, "Audio volume settings round-trip failed")
 
+	# 13. v2.3.0 新手教程幂等赠礼 + 修为满破境任务置顶 + 铁路大亨II古风MP3加载
+	gs.new_game_defaults()
+	assert(not gs.tutorial_done, "New game should start with tutorial_done = false")
+	var st_pre_tut: int = gs.spirit_stones
+	var tut_msg: String = gs.complete_tutorial()
+	assert(gs.tutorial_done and gs.spirit_stones == st_pre_tut + 200, "complete_tutorial failed: " + tut_msg)
+	gs.complete_tutorial()
+	assert(gs.spirit_stones == st_pre_tut + 200, "complete_tutorial must be idempotent")
+
+	gs.cultivation_qi = 138
+	assert(gs.can_breakthrough(), "138/100 qi must allow breakthrough")
+	var tasks: Array[Dictionary] = gs.get_active_tracked_tasks()
+	assert(tasks.size() > 0 and str(tasks[0].get("id", "")) == "bt_ready", "Breakthrough task must be pinned first when qi is full")
+
+	am2.play_bgm("world")
+	assert(am2._cur_bgm_track == "world" and am2._bgm_player.stream != null, "World GuFeng MP3 BGM failed to load")
+	am2.play_bgm("battle")
+	assert(am2._cur_bgm_track == "battle" and am2._bgm_player.stream != null, "Battle GuFeng MP3 BGM failed to load")
+
 	for _tmp in ["user://_smoke_save_1.json", "user://_smoke_save_2.json", "user://_smoke_settings.json"]:
 		if FileAccess.file_exists(_tmp):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(_tmp))

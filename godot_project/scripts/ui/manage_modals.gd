@@ -759,8 +759,16 @@ func _render_sect() -> void:
 
 	var cols := HBoxContainer.new()
 	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	cols.add_theme_constant_override("separation", 14)
+	cols.add_theme_constant_override("separation", 0)
 	_body.add_child(cols)
+
+	var tag_col := VBoxContainer.new()
+	tag_col.custom_minimum_size = Vector2(56, 0)
+	tag_col.add_theme_constant_override("separation", 8)
+	cols.add_child(tag_col)
+	var tag_gap := Control.new()
+	tag_gap.custom_minimum_size = Vector2(10, 0)
+	cols.add_child(tag_gap)
 
 	# 左侧：个体弟子名册列表（头像、资质、修为、寿限、功勋）
 	var left_p := PanelContainer.new()
@@ -825,17 +833,16 @@ func _render_sect() -> void:
 			break
 	if not has_selection:
 		_selected_roster_id = str(filtered[0].get("id", "")) if not filtered.is_empty() else ""
-	var tags: GridContainer = GridContainer.new()
-	tags.columns = 2
-	left_v.add_child(tags)
-	for spec in [["亲传弟子", "direct"], ["长老", "elder"], ["内门弟子", "inner"], ["外门弟子", "outer"]]:
-		var key: String = str(spec[1])
+	for spec in [["direct", "亲\n传\n(%d)"], ["elder", "长\n老\n(%d)"], ["inner", "内\n门\n(%d)"], ["outer", "外\n门\n(%d)"]]:
+		var key: String = str(spec[0])
 		var tag: Button = Button.new()
-		tag.text = "%s(%d)" % [spec[0], groups[key].size()]
-		tag.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tag.text = spec[1] % groups[key].size()
+		tag.custom_minimum_size = Vector2(54, 96)
+		tag.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		tag.add_theme_font_size_override("font_size", InkTheme.fs(13))
 		InkTheme.apply_button_variant(tag, "gold" if _roster_filter == key else "default")
 		tag.pressed.connect(func(): _roster_filter = key; _demote_confirm_rid = ""; _render())
-		tags.add_child(tag)
+		tag_col.add_child(tag)
 	var left_sc: ScrollContainer = ScrollContainer.new()
 	left_sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	left_sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -903,6 +910,10 @@ func _render_sect() -> void:
 		InkTheme.bind_button_juice(sb)
 		sb.pressed.connect(func(): _selected_roster_id = rid; _demote_confirm_rid = ""; _render())
 		rrow.add_child(sb)
+
+	var detail_gap := Control.new()
+	detail_gap.custom_minimum_size = Vector2(12, 0)
+	cols.add_child(detail_gap)
 
 	# 右侧：选中弟子详情与功勋突破/升降级操作面板
 	var right_p := PanelContainer.new()

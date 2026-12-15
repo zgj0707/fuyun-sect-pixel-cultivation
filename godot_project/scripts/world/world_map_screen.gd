@@ -16,6 +16,11 @@ var _hud_stones_lbl: Label
 var _hud_disc_lbl: Label
 var _hud_heart_lbl: Label
 var _hud_qi_lbl: Label
+var _hud_bt_btn: Button
+var _spells_btn: Button
+var _task_content: VBoxContainer
+var _task_toggle: Button
+var _task_collapsed: bool = false
 var _hud_time_lbl: Label
 var _pause_btn: Button
 var _s1_btn: Button
@@ -24,6 +29,8 @@ var _camp_btn: Button
 var _log_panel: PanelContainer
 var _log_lbl: Label
 var _modal_layer: Control
+var _user_paused: bool = false
+var _hud_tick_acc: float = 0.0
 
 var _cam_offset := Vector2.ZERO
 var _cam_zoom: float = 1.0
@@ -56,6 +63,10 @@ func _ready() -> void:
 	GameState.state_changed.connect(_refresh_hud)
 	InkTheme.settings_changed.connect(_on_settings_changed)
 	_refresh_hud()
+	if not GameState.tutorial_done:
+		await get_tree().create_timer(0.25).timeout
+		if is_inside_tree() and not GameState.tutorial_done:
+			_show_tutorial_step(0)
 
 func _exit_tree() -> void:
 	if GameState.state_changed.is_connected(_refresh_hud):
@@ -85,7 +96,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_SPACE:
-			GameState.world_paused = not GameState.world_paused
+			_user_paused = not _user_paused
+			GameState.world_paused = _user_paused
 			_refresh_hud()
 		elif event.keycode == KEY_H:
 			_cam_zoom = 1.0
@@ -116,9 +128,10 @@ func _process(delta: float) -> void:
 			orb.pos.y = 1040.0
 	if _log_panel != null:
 		_log_panel.visible = (_modal_layer.get_child_count() == 0)
-	if not GameState.world_paused and _modal_layer.get_child_count() == 0:
+	if _modal_layer.get_child_count() == 0 and not _user_paused:
+		GameState.world_paused = false
 		if GameState.camping_minutes > 0.0:
-			GameState.advance_time(delta * 36.0 * GameState.world_speed)
+			GameState.advance_time(delta * 48.0 * GameState.world_speed)
 		else:
 			if _chase_enemy_id != "":
 				for ce in GameState.world_enemies:
@@ -139,7 +152,7 @@ func _process(delta: float) -> void:
 				_pending_walk_settlement = {}
 				GameState.world_paused = true
 				enter_city.emit(arrived_s)
-			GameState.advance_time(delta * 18.0 * GameState.world_speed)
+			GameState.advance_time(delta * 24.0 * GameState.world_speed)
 
 		for e in GameState.world_enemies:
 			var ang := Time.get_ticks_msec() * 0.0007 + float(e.origin.x)
@@ -152,6 +165,10 @@ func _process(delta: float) -> void:
 			_travel_event_dist = 0.0
 			_event_cooldown = 18.0
 			_trigger_world_event()
+	_hud_tick_acc += delta
+	if _hud_tick_acc >= 0.25:
+		_hud_tick_acc = fmod(_hud_tick_acc, 0.25)
+		_refresh_hud()
 	queue_redraw()
 
 func _gui_input(event: InputEvent) -> void:
@@ -287,6 +304,11 @@ func _build_hud() -> void:
 	_hud_disc_lbl = _make_hud_chip(top_h, "disciple", InkTheme.PAPER)
 	_hud_heart_lbl = _make_hud_chip(top_h, "heart", InkTheme.JADE_LIGHT)
 	_hud_qi_lbl = _make_hud_chip(top_h, "qi", Color("#9cdcf2"))
+	_hud_bt_btn = Button.new()
+	_hud_bt_btn.text = "可破境"
+	InkTheme.apply_button_variant(_hud_bt_btn, "gold")
+	_hud_bt_btn.pressed.connect(_open_manage_modal.bind("spells"))
+	top_h.add_child(_hud_bt_btn)
 	_hud_time_lbl = Label.new()
 	_hud_time_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_hud_time_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -303,13 +325,15 @@ func _build_hud() -> void:
 
 	_camp_btn = Button.new()
 	_camp_btn.text = "打坐吐纳"
+	_camp_btn.tooltip_text = "原地打坐 6 时辰：加速时间流逝，每时辰回复道心 +3、修为 +8、治愈 1 名重伤弟子"
 	_camp_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	InkTheme.apply_button_variant(_camp_btn, "primary")
 	InkTheme.bind_button_juice(_camp_btn)
 	_camp_btn.pressed.connect(func():
-		GameState.camping_minutes = 360.0
+		_user_paused = false
 		GameState.world_paused = false
-		_log_lbl.text = "已盘膝打坐吐纳，时辰推进中持续疗伤、聚气并稳固道心。"
+		GameState.camping_minutes = 360.0
+		_log_lbl.text = "开始原地打坐吐纳（6 时辰）：每时辰回复道心 +3、修为 +8、治愈 1 名重伤弟子。"
 		_refresh_hud()
 	)
 	tr_box.add_child(_camp_btn)
@@ -320,6 +344,12 @@ func _build_hud() -> void:
 	InkTheme.bind_button_juice(menu_btn)
 	menu_btn.pressed.connect(_open_save_menu)
 	tr_box.add_child(menu_btn)
+	var tutorial_btn: Button = Button.new()
+	tutorial_btn.text = "重温新手教程"
+	tutorial_btn.pressed.connect(_show_tutorial_step.bind(0))
+	tutorial_btn.position = Vector2(1040, 58)
+	add_child(tutorial_btn)
+	_build_task_panel()
 
 	# 悬浮精简指引条
 	_log_panel = PanelContainer.new()
@@ -356,6 +386,8 @@ func _build_hud() -> void:
 		InkTheme.bind_button_juice(b)
 		b.pressed.connect(_open_manage_modal.bind(spec[1]))
 		bot_left.add_child(b)
+		if spec[1] == "spells":
+			_spells_btn = b
 
 	var tower_btn := Button.new()
 	tower_btn.text = "镇妖古塔"
@@ -379,7 +411,11 @@ func _build_hud() -> void:
 	_pause_btn = Button.new()
 	_pause_btn.custom_minimum_size = Vector2(84, 52)
 	InkTheme.bind_button_juice(_pause_btn)
-	_pause_btn.pressed.connect(func(): GameState.world_paused = not GameState.world_paused; _refresh_hud())
+	_pause_btn.pressed.connect(func():
+		_user_paused = not _user_paused
+		GameState.world_paused = _user_paused
+		_refresh_hud()
+	)
 	bot_right.add_child(_pause_btn)
 
 	_s1_btn = Button.new()
@@ -429,6 +465,12 @@ func _make_hud_chip(parent: HBoxContainer, icon_key: String, col: Color) -> Labe
 	return lb
 
 func _refresh_hud() -> void:
+	if GameState.camping_minutes > 0.0:
+		_camp_btn.text = "打坐中 %dh" % ceili(GameState.camping_minutes / 60.0)
+		InkTheme.apply_button_variant(_camp_btn, "gold")
+	else:
+		_camp_btn.text = "打坐吐纳"
+		InkTheme.apply_button_variant(_camp_btn, "default")
 	var status := "暂停"
 	if not GameState.world_paused:
 		status = ("打坐 余%d分" % int(GameState.camping_minutes)) if GameState.camping_minutes > 0.0 else "行军"
@@ -444,6 +486,11 @@ func _refresh_hud() -> void:
 	_hud_disc_lbl.text = "弟子 %d%s" % [GameState.get_total_disciples(), w_str]
 	_hud_heart_lbl.text = "道心 %d(%s)" % [GameState.dao_heart, dh.label]
 	_hud_qi_lbl.text = "修为 %d/%d" % [GameState.cultivation_qi, int(realm.req_qi)]
+	var can_bt: bool = GameState.can_breakthrough()
+	_hud_bt_btn.visible = can_bt
+	_hud_qi_lbl.add_theme_color_override("font_color", InkTheme.GOLD if can_bt else Color("#9cdcf2"))
+	_spells_btn.text = "功法(可破境)" if can_bt else "功法"
+	_refresh_tasks()
 	_hud_time_lbl.text = "%s %s | %s" % [tp_str, GameState.format_calendar().substr(4), status]
 	_pause_btn.text = "▶继续" if GameState.world_paused else "⏸暂停"
 	InkTheme.apply_button_variant(_s1_btn, "primary" if GameState.world_speed < 1.5 and not GameState.world_paused else "default")
@@ -1158,3 +1205,140 @@ func _open_settlement(s: Dictionary, initial_tab: String = "") -> void:
 
 	var first_tab := initial_tab if initial_tab != "" else str(tab_specs[0][1])
 	render_tab.call(first_tab)
+
+func _build_task_panel() -> void:
+	var panel: PanelContainer = PanelContainer.new()
+	panel.position = Vector2(14, 68)
+	panel.custom_minimum_size = Vector2(258, 0)
+	InkTheme.apply_ink_panel(panel, 10.0)
+	add_child(panel)
+	var box: VBoxContainer = VBoxContainer.new()
+	panel.add_child(box)
+	var header: HBoxContainer = HBoxContainer.new()
+	box.add_child(header)
+	var title: Label = Label.new()
+	title.text = "宗门待办"
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(title)
+	_task_toggle = Button.new()
+	_task_toggle.text = "收起"
+	header.add_child(_task_toggle)
+	_task_content = VBoxContainer.new()
+	box.add_child(_task_content)
+	_task_toggle.pressed.connect(func():
+		_task_collapsed = not _task_collapsed
+		_task_content.visible = not _task_collapsed
+		_task_toggle.text = "展开" if _task_collapsed else "收起"
+	)
+
+func _refresh_tasks() -> void:
+	if _task_content == null:
+		return
+	for child in _task_content.get_children():
+		_task_content.remove_child(child)
+		child.queue_free()
+	var tasks: Array[Dictionary] = GameState.get_active_tracked_tasks()
+	for i in range(mini(5, tasks.size())):
+		var task: Dictionary = tasks[i]
+		var row: HBoxContainer = HBoxContainer.new()
+		_task_content.add_child(row)
+		var label: Label = Label.new()
+		label.text = "%s  %s" % [str(task.get("title", "")), str(task.get("progress", ""))]
+		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		row.add_child(label)
+		var action: String = str(task.get("action_type", ""))
+		if action == "modal" or action == "claim" or not bool(task.get("done", false)):
+			var button: Button = Button.new()
+			button.text = "破境" if action == "modal" else ("领奖" if action == "claim" else "指引")
+			row.add_child(button)
+			button.pressed.connect(_task_action.bind(action, str(task.get("action_arg", ""))))
+
+func _task_action(action: String, arg: String) -> void:
+	if action == "modal":
+		_open_manage_modal(arg)
+	elif action == "claim":
+		_show_notice("请前往城池的悬赏处交付领赏。")
+	else:
+		var hint: String = "前往城池接取悬赏并讨伐目标。"
+		if arg == "first_win":
+			hint = "在大地图寻找敌人，赢得首场战斗。"
+		elif arg == "craft_pill":
+			hint = "打开宗门，前往炼丹处炼制丹药。"
+		_show_notice(hint)
+
+func _show_notice(message: String) -> void:
+	var dialog: AcceptDialog = AcceptDialog.new()
+	dialog.dialog_text = message
+	add_child(dialog)
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup_centered()
+
+func _show_tutorial_step(step_idx: int) -> void:
+	var steps: Array[String] = [
+		"左键点击地图行军，抵达城池后可探索。",
+		"修为满后点击顶部【可破境】或【功法】，前往破境台渡劫。",
+		"进城后到收徒堂掷问仙骰，也可接取和交付悬赏。",
+		"在弟子列表筛选、排序，并可托管同系徒孙。",
+		"左侧宗门待办追踪任务，也可探索镇妖古塔。"
+	]
+	var dim: ColorRect = ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.65)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_modal_layer.add_child(dim)
+	var card: PanelContainer = PanelContainer.new()
+	card.position = Vector2(360, 245)
+	card.size = Vector2(560, 230)
+	InkTheme.apply_ink_panel(card, 18.0)
+	dim.add_child(card)
+	var content: VBoxContainer = VBoxContainer.new()
+	content.add_theme_constant_override("separation", 18)
+	card.add_child(content)
+	var title: Label = Label.new()
+	title.text = "新手教程 %d/5" % (step_idx + 1)
+	title.add_theme_color_override("font_color", InkTheme.GOLD_BRIGHT)
+	title.add_theme_font_size_override("font_size", InkTheme.fs(22))
+	content.add_child(title)
+	var body: Label = Label.new()
+	body.text = steps[step_idx]
+	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_theme_constant_override("line_spacing", 8)
+	body.add_theme_color_override("font_color", InkTheme.PAPER)
+	content.add_child(body)
+	var buttons: HBoxContainer = HBoxContainer.new()
+	buttons.add_theme_constant_override("separation", 12)
+	content.add_child(buttons)
+	if step_idx > 0:
+		var previous: Button = Button.new()
+		previous.text = "上一步"
+		InkTheme.apply_button_variant(previous, "default")
+		previous.pressed.connect(func():
+			dim.queue_free()
+			_show_tutorial_step(step_idx - 1)
+		)
+		buttons.add_child(previous)
+	var skip: Button = Button.new()
+	skip.text = "跳过教程"
+	InkTheme.apply_button_variant(skip, "default")
+	skip.pressed.connect(func():
+		dim.queue_free()
+		var message: String = GameState.complete_tutorial()
+		_refresh_hud()
+		_show_notice(message)
+	)
+	buttons.add_child(skip)
+	var next: Button = Button.new()
+	next.text = "完成" if step_idx == 4 else "下一步"
+	InkTheme.apply_button_variant(next, "gold")
+	next.pressed.connect(func():
+		dim.queue_free()
+		if step_idx < 4:
+			_show_tutorial_step(step_idx + 1)
+		else:
+			var message: String = GameState.complete_tutorial()
+			_refresh_hud()
+			_show_notice(message)
+	)
+	buttons.add_child(next)
