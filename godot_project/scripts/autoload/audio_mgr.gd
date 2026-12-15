@@ -5,6 +5,12 @@ const SAMPLE_RATE := 22050
 const POOL_SIZE := 8
 const MIN_INTERVAL_MS := 35
 
+var bgm_enabled: bool = true
+var bgm_volume: float = 0.70
+var sfx_volume: float = 0.85
+var _bgm_player: AudioStreamPlayer
+var _cur_bgm_track: String = ""
+var _bgm_cache: Dictionary = {}
 var sfx_enabled: bool = true
 var reduce_shake: bool = false
 var muted: bool:
@@ -22,12 +28,87 @@ var _pool_idx: int = 0
 var _last_play_ms: Dictionary = {}
 
 func _ready() -> void:
+	_bgm_player = AudioStreamPlayer.new()
+	_bgm_player.bus = "Master"
+	add_child(_bgm_player)
+	set_bgm_volume(bgm_volume)
 	for i in range(POOL_SIZE):
 		var p := AudioStreamPlayer.new()
 		p.bus = "Master"
 		add_child(p)
 		_players.append(p)
 	_build_all_sfx()
+
+func set_bgm_volume(v: float) -> void:
+	bgm_volume = clampf(v, 0.0, 1.0)
+	if _bgm_player != null:
+		_bgm_player.volume_db = linear_to_db(maxf(0.001, bgm_volume)) - 6.0
+		if bgm_volume <= 0.005:
+			_bgm_player.volume_linear = 0.0
+
+func set_sfx_volume(v: float) -> void:
+	sfx_volume = clampf(v, 0.0, 1.0)
+
+func set_bgm_enabled(v: bool) -> void:
+	bgm_enabled = v
+	if _bgm_player == null:
+		return
+	if not v:
+		_bgm_player.stop()
+	elif not _cur_bgm_track.is_empty():
+		play_bgm(_cur_bgm_track)
+
+func play_bgm(track_name: String) -> void:
+	if _bgm_player == null:
+		_cur_bgm_track = track_name
+		return
+	if _cur_bgm_track == track_name and _bgm_player.playing:
+		return
+	_cur_bgm_track = track_name
+	if not bgm_enabled:
+		return
+	var stream: AudioStream = _bgm_cache.get(track_name)
+	if stream == null:
+		for ext in ["mp3", "ogg", "wav"]:
+			var path: String = "res://assets/audio/bgm_%s.%s" % [track_name, ext]
+			if ResourceLoader.exists(path):
+				stream = load(path) as AudioStream
+				if stream != null:
+					break
+		if stream == null:
+			stream = _build_pentatonic_bgm_fallback(track_name)
+		if stream is AudioStreamWAV:
+			stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+			stream.loop_begin = 0
+			stream.loop_end = int(stream.get_length() * stream.mix_rate)
+		elif stream is AudioStreamMP3 or stream is AudioStreamOggVorbis:
+			stream.loop = true
+		_bgm_cache[track_name] = stream
+	_bgm_player.stream = stream
+	_bgm_player.play()
+
+func _build_pentatonic_bgm_fallback(track_name: String) -> AudioStreamWAV:
+	var notes: Array = [261.63, 293.66, 329.63, 392.0, 440.0, 392.0, 329.63, 293.66, 261.63, 329.63, 392.0, 440.0, 523.25, 440.0, 392.0, 293.66]
+	if track_name == "battle":
+		notes = [329.63, 392.0, 440.0, 523.25, 440.0, 392.0, 329.63, 293.66, 261.63, 329.63, 392.0, 523.25, 440.0, 392.0, 293.66, 261.63]
+	var step: float = 0.45 if track_name == "battle" else 0.65
+	var count: int = int(step * notes.size() * SAMPLE_RATE)
+	var buffer: PackedByteArray = PackedByteArray()
+	buffer.resize(count * 2)
+	for i in range(count):
+		var t: float = float(i) / SAMPLE_RATE
+		var index: int = mini(int(t / step), notes.size() - 1)
+		var local_t: float = t - index * step
+		var freq: float = float(notes[index])
+		var envelope: float = minf(local_t * 100.0, 1.0) * exp(-local_t * 4.0)
+		var fade: float = minf(1.0, minf(t * 10.0, (float(count - i) / SAMPLE_RATE) * 10.0))
+		var sample: float = (sin(TAU * freq * local_t) + 0.25 * sin(TAU * freq * 2.0 * local_t) + 0.1 * sin(TAU * freq * 3.0 * local_t)) * envelope * fade * 0.3
+		buffer.encode_s16(i * 2, int(clampf(sample, -1.0, 1.0) * 32767.0))
+	var wav: AudioStreamWAV = AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = SAMPLE_RATE
+	wav.data = buffer
+	return wav
 
 func has_sfx(sfx_name: String) -> bool:
 	return _streams.has(sfx_name)
@@ -36,7 +117,7 @@ func get_sfx_count() -> int:
 	return _streams.size()
 
 func play_sfx(sfx_name: String, vol_db: float = -6.0, pitch_jitter: float = 0.08) -> void:
-	if not sfx_enabled or not _streams.has(sfx_name):
+	if not sfx_enabled or sfx_volume <= 0.005 or not _streams.has(sfx_name):
 		return
 	var now_ms := Time.get_ticks_msec()
 	var prev_ms := int(_last_play_ms.get(sfx_name, -9999))
@@ -49,7 +130,7 @@ func play_sfx(sfx_name: String, vol_db: float = -6.0, pitch_jitter: float = 0.08
 	var player := _players[_pool_idx]
 	_pool_idx = (_pool_idx + 1) % _players.size()
 	player.stream = _streams[sfx_name]
-	player.volume_db = vol_db
+	player.volume_db = vol_db + linear_to_db(maxf(0.001, sfx_volume))
 	player.pitch_scale = 1.0 + randf_range(-pitch_jitter, pitch_jitter) if pitch_jitter > 0.0 else 1.0
 	player.play()
 

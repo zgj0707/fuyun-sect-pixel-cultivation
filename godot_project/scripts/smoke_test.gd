@@ -330,19 +330,24 @@ func _init() -> void:
 	assert(gs.upgrade_roster_spell(ob_rid, "sword_art").find("内门") >= 0, "Outer disciple must be blocked from spell")
 	assert(gs.feed_roster_pill(ob_rid, "qi_pill").find("内门") >= 0, "Outer disciple must be blocked from pill")
 
-	# 内门亲传与托管
+	# 内门亲传与托管（v2.2.0 同系相传：剑修收剑修、跨系拦截）
 	var mentor_d: Dictionary = gs._make_roster_disciple("inner_sword", "大师兄", "gold", "portrait_male", "剑心通明")
-	var app_d: Dictionary = gs._make_roster_disciple("inner_tank", "小师妹", "purple", "portrait_female", "玄龟甲骨")
+	var tank_d: Dictionary = gs._make_roster_disciple("inner_tank", "体修师弟", "purple", "portrait_male", "玄龟甲骨")
+	var app_d: Dictionary = gs._make_roster_disciple("inner_sword", "小师妹", "purple", "portrait_female", "剑心通明")
 	mentor_d["merit"] = 300
+	tank_d["merit"] = 300
 	app_d["merit"] = 300
 	gs.sect_roster.append(mentor_d)
+	gs.sect_roster.append(tank_d)
 	gs.sect_roster.append(app_d)
 	var m_rid: String = str(mentor_d.get("id", ""))
+	var t_rid: String = str(tank_d.get("id", ""))
 	var a_rid: String = str(app_d.get("id", ""))
 	var pd_msg: String = gs.set_roster_as_player_direct(m_rid)
 	assert(str(mentor_d.get("mentor_mode", "")) == "player", "set_roster_as_player_direct failed: " + pd_msg)
+	assert(gs.assign_roster_to_mentor(t_rid, m_rid).find("同系") >= 0, "Cross-branch mentoring must be blocked")
 	var am_msg: String = gs.assign_roster_to_mentor(a_rid, m_rid)
-	assert(str(app_d.get("mentor_mode", "")) == "auto" and str(app_d.get("mentor_id", "")) == m_rid, "assign_roster_to_mentor failed: " + am_msg)
+	assert(str(app_d.get("mentor_mode", "")) == "auto" and str(app_d.get("mentor_id", "")) == m_rid, "Same-branch assign_roster_to_mentor failed: " + am_msg)
 
 	# 装备/功法/丹药四维养成
 	var inv_cnt := func(iid: String) -> int:
@@ -384,6 +389,45 @@ func _init() -> void:
 	assert(gs.load_from_slot(2), "Load slot 2 failed")
 	var loaded_app: Dictionary = gs.get_roster_disciple(a_rid)
 	assert(str(loaded_app.get("equip", {}).get("robe", "")) == "cloud_robe", "Save/load must preserve disciple equip")
+
+	# 12. v2.2.0 徒孙升长老出师 + 大地图6生态刷怪安全距离/加速复活 + 音量滑块持久化
+	var app2: Dictionary = gs._make_roster_disciple("inner_sword", "晋升徒孙", "purple", "portrait_female", "剑心通明")
+	app2["realm_idx"] = 2
+	app2["merit"] = 300
+	gs.sect_roster.append(app2)
+	var m2: Dictionary = gs._make_roster_disciple("inner_sword", "剑系亲传", "gold", "portrait_male", "剑心通明")
+	gs.sect_roster.append(m2)
+	gs.set_roster_as_player_direct(str(m2.id))
+	gs.assign_roster_to_mentor(str(app2.id), str(m2.id))
+	gs.promote_roster_to_elder(str(app2.id))
+	assert(str(app2.get("mentor_mode", "")) == "none", "Promoting auto disciple to elder must clear auto-mentor")
+
+	gs.new_game_defaults()
+	assert(gs.world_enemies.size() >= 6, "Overworld should spawn 6 ecological enemy groups")
+	for eg in gs.world_enemies:
+		for st in gs.settlements:
+			assert((eg.pos as Vector2).distance_to(st.pos) >= 134.0, "Enemy spawn too close to settlement")
+	# 模拟剩余不足 3 群且队列中有 2 天后复活的敌群，跨日应加速至 1 天内提前复活
+	while gs.world_enemies.size() > 2:
+		gs.world_enemies.pop_back()
+	gs.enemy_respawns.clear()
+	gs.enemy_respawns.append({"id": "e3", "days": 2})
+	gs.day_minutes = 23 * 60 + 55
+	gs.advance_time(10.0)
+	var has_e3: bool = false
+	for eg in gs.world_enemies:
+		if str(eg.id) == "e3":
+			has_e3 = true
+	assert(has_e3, "Accelerated respawn should bring back e3 when < 3 enemies remain")
+
+	var am2: Node = root.get_node("AudioMgr")
+	am2.set_bgm_enabled(true)
+	am2.set_bgm_volume(0.45)
+	am2.set_sfx_volume(0.65)
+	ink_pre.save_settings()
+	am2.set_bgm_volume(0.95)
+	ink_pre.load_settings()
+	assert(absf(am2.bgm_volume - 0.45) < 0.02 and absf(am2.sfx_volume - 0.65) < 0.02, "Audio volume settings round-trip failed")
 
 	for _tmp in ["user://_smoke_save_1.json", "user://_smoke_save_2.json", "user://_smoke_settings.json"]:
 		if FileAccess.file_exists(_tmp):

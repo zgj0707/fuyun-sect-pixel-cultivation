@@ -241,6 +241,20 @@ func _init() -> void:
 				mm._render()
 				await create_timer(0.2).timeout
 				await _snap("32_inner_disciple_cultivation.png")
+
+				# 15d. v2.2.0 弟子列表 4 分类筛选 + 资质降序 + 同系徒孙拜师界面
+				mm._roster_filter = "inner"
+				mm._selected_roster_id = ""
+				mm._render()
+				await create_timer(0.2).timeout
+				await _snap("34_sect_roster_filtered.png")
+		for c in world3._modal_layer.get_children():
+			c.queue_free()
+
+		# 15e. v2.2.0 设置中心音效与 BGM/音效双音量滑块
+		world3._open_save_menu("audio")
+		await create_timer(0.25).timeout
+		await _snap("35_settings_audio_sliders.png")
 		for c in world3._modal_layer.get_children():
 			c.queue_free()
 

@@ -668,6 +668,41 @@ func _open_save_menu(initial_tab: String = "save") -> void:
 				back_m.pressed.connect(func(): back_to_title.emit())
 				body.add_child(back_m)
 			"audio":
+				var bgm_b := Button.new()
+				bgm_b.text = "古风仙乐 BGM：%s" % ("开启中" if AudioMgr.bgm_enabled else "已关闭")
+				bgm_b.custom_minimum_size = Vector2(0, 48)
+				InkTheme.apply_button_variant(bgm_b, "primary" if AudioMgr.bgm_enabled else "default")
+				bgm_b.pressed.connect(func():
+					AudioMgr.set_bgm_enabled(not AudioMgr.bgm_enabled)
+					InkTheme.save_settings()
+					render_cfg_ref[0].call("audio")
+				)
+				body.add_child(bgm_b)
+				for is_bgm in [true, false]:
+					var row := HBoxContainer.new()
+					var label := Label.new()
+					label.text = "背景音乐音量" if is_bgm else "战斗与界面音效音量"
+					row.add_child(label)
+					var slider := HSlider.new()
+					slider.min_value = 0.0
+					slider.max_value = 1.0
+					slider.step = 0.05
+					slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+					slider.custom_minimum_size = Vector2(100, 32)
+					slider.value = AudioMgr.bgm_volume if is_bgm else AudioMgr.sfx_volume
+					row.add_child(slider)
+					var percent := Label.new()
+					percent.text = "%d%%" % roundi(slider.value * 100.0)
+					row.add_child(percent)
+					slider.value_changed.connect(func(value: float):
+						if is_bgm:
+							AudioMgr.set_bgm_volume(value)
+						else:
+							AudioMgr.set_sfx_volume(value)
+						percent.text = "%d%%" % roundi(value * 100.0)
+						InkTheme.save_settings()
+					)
+					body.add_child(row)
 				var mute_b := Button.new()
 				mute_b.text = "全局仙音：%s" % ("开启中" if AudioMgr.sfx_enabled else "已静音")
 				mute_b.custom_minimum_size = Vector2(0, 48)

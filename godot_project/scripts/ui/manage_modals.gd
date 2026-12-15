@@ -18,6 +18,8 @@ var _selected_unit: String = "outer_disciple"
 var _selected_beauty: String = "su_qingli"
 var _selected_lineage_id: String = ""
 var _selected_roster_id: String = ""
+var _roster_filter: String = "direct"
+var _roster_filter_initialized: bool = false
 var _demote_confirm_rid: String = ""
 var _roster_cult_tab: String = "qi"
 var _selected_master_id: String = "leader"
@@ -764,18 +766,13 @@ func _render_sect() -> void:
 	var left_p := PanelContainer.new()
 	left_p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cols.add_child(left_p)
-	var left_sc := ScrollContainer.new()
-	left_sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	left_sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	left_p.add_child(left_sc)
-	var lv := VBoxContainer.new()
-	lv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lv.add_theme_constant_override("separation", 8)
-	left_sc.add_child(lv)
+	var left_v: VBoxContainer = VBoxContainer.new()
+	left_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left_p.add_child(left_v)
 
 	var l_card := PanelContainer.new()
 	InkTheme.apply_card_panel(l_card, InkTheme.GOLD_BRIGHT, 8.0)
-	lv.add_child(l_card)
+	left_v.add_child(l_card)
 	var lh := HBoxContainer.new()
 	lh.add_theme_constant_override("separation", 10)
 	l_card.add_child(lh)
@@ -790,16 +787,66 @@ func _render_sect() -> void:
 		], 13
 	))
 
-	if GameState.sect_roster.size() > 0:
-		var has_sel := false
-		for rd in GameState.sect_roster:
-			if str(rd.id) == _selected_roster_id:
-				has_sel = true
-				break
-		if not has_sel:
-			_selected_roster_id = str(GameState.sect_roster[0].id)
-
+	var groups: Dictionary = {"direct": [], "elder": [], "inner": [], "outer": []}
+	var order: Array = ["direct", "elder", "inner", "outer"]
 	for rd in GameState.sect_roster:
+		var category: String = "outer"
+		var uid: String = str(rd.get("unit_id", ""))
+		if str(rd.get("mentor_mode", "none")) == "player":
+			category = "direct"
+		elif uid in ["outer_elder", "inner_elder", "guardian_elder", "ancestor"]:
+			category = "elder"
+		elif GameState.is_inner_disciple(uid):
+			category = "inner"
+		groups[category].append(rd)
+	var talent_rank: Dictionary = {"red": 4, "gold": 3, "purple": 2, "blue": 1}
+	for key in order:
+		var group: Array = groups[key]
+		group.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			var ar: int = int(talent_rank.get(str(a.get("talent_id", "blue")), 0))
+			var br: int = int(talent_rank.get(str(b.get("talent_id", "blue")), 0))
+			if ar != br: return ar > br
+			if int(a.get("realm_idx", 0)) != int(b.get("realm_idx", 0)):
+				return int(a.get("realm_idx", 0)) > int(b.get("realm_idx", 0))
+			return int(a.get("merit", 0)) > int(b.get("merit", 0))
+		)
+	if not _roster_filter_initialized:
+		if groups[_roster_filter].is_empty():
+			for key in order:
+				if not groups[key].is_empty():
+					_roster_filter = key
+					break
+		_roster_filter_initialized = true
+	var filtered: Array = groups[_roster_filter]
+	var has_selection: bool = false
+	for rd in filtered:
+		if str(rd.get("id", "")) == _selected_roster_id:
+			has_selection = true
+			break
+	if not has_selection:
+		_selected_roster_id = str(filtered[0].get("id", "")) if not filtered.is_empty() else ""
+	var tags: GridContainer = GridContainer.new()
+	tags.columns = 2
+	left_v.add_child(tags)
+	for spec in [["亲传弟子", "direct"], ["长老", "elder"], ["内门弟子", "inner"], ["外门弟子", "outer"]]:
+		var key: String = str(spec[1])
+		var tag: Button = Button.new()
+		tag.text = "%s(%d)" % [spec[0], groups[key].size()]
+		tag.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		InkTheme.apply_button_variant(tag, "gold" if _roster_filter == key else "default")
+		tag.pressed.connect(func(): _roster_filter = key; _demote_confirm_rid = ""; _render())
+		tags.add_child(tag)
+	var left_sc: ScrollContainer = ScrollContainer.new()
+	left_sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	left_sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	left_v.add_child(left_sc)
+	var lv: VBoxContainer = VBoxContainer.new()
+	lv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lv.add_theme_constant_override("separation", 8)
+	left_sc.add_child(lv)
+	if filtered.is_empty():
+		lv.add_child(InkTheme.make_rich("当前分类暂无弟子。", 14))
+	for rd in filtered:
 		var rid := str(rd.id)
 		var tdef: Dictionary = GameState.get_talent_def(str(rd.get("talent_id", "blue")))
 		var tcol := Color(str(tdef.color_hex))
@@ -873,7 +920,7 @@ func _render_sect() -> void:
 
 	var sel_d: Dictionary = GameState.get_roster_disciple(_selected_roster_id)
 	if sel_d.is_empty():
-		rv.add_child(InkTheme.make_rich("[color=#c2b59d]当前暂无在册弟子，可前往浮云山门收徒堂掷问仙骰广纳贤才。[/color]", 14))
+		rv.add_child(InkTheme.make_rich("[color=#c2b59d]当前分类暂无弟子。[/color]", 14))
 		return
 
 	var stdef: Dictionary = GameState.get_talent_def(str(sel_d.get("talent_id", "blue")))
@@ -932,10 +979,15 @@ func _render_sect() -> void:
 		var rid: String = rid_safe(sel_d)
 		if mode != "player":
 			_roster_action(rv, "收为掌门亲传（%d/%d）" % [GameState.get_player_direct_disciples().size(), GameState.get_max_direct_disciples()], func(): return GameState.set_roster_as_player_direct(rid))
-		for master in GameState.get_player_direct_disciples():
-			var mid: String = str(master.get("id", ""))
-			if mid != rid:
-				_roster_action(rv, "拜入【%s】自动养成" % str(master.get("name", "")), func(): return GameState.assign_roster_to_mentor(rid, mid))
+		if mode != "player" and GameState.is_inner_disciple(cur_uid):
+			var matching_masters: int = 0
+			for master in GameState.get_player_direct_disciples():
+				var mid: String = str(master.get("id", ""))
+				if mid != rid and GameState.get_disciple_branch(str(master.get("unit_id", ""))) == GameState.get_disciple_branch(cur_uid):
+					matching_masters += 1
+					_roster_action(rv, "拜入【%s】门下（徒孙自动养成）" % str(master.get("name", "")), func(): return GameState.assign_roster_to_mentor(rid, mid))
+			if matching_masters == 0:
+				rv.add_child(InkTheme.make_rich("暂无同系掌门亲传弟子可拜师（需先收一位同系内门/长老为掌门亲传）", 13))
 		if mode != "none":
 			_roster_action(rv, "解除亲传/托管", func(): return GameState.unassign_roster_mentor(rid))
 		if str(sel_d.get("last_auto_log", "")) != "":

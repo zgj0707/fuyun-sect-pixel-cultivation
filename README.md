@@ -28,6 +28,7 @@
 - **统一宗门设置中心**：整合「玉简存档 / 音效 / 画质 / 模式」四大板块，支持 PC 标准模式（16px）与手机大字模式（19px）一键切换并持久化记忆。
 - **个体弟子名册、战功输出占比与职阶晋升体系（v2.0.0）**：将宗门「战阵弟子编队」重塑为个体「弟子列表」，逐一展示头像、天资品阶（蓝/紫/金/红）、境界、个人修为、寿限与战功功勋；战斗实时追踪每位参战弟子的输出占比并据此分配个人修为与功勋，支持凭功勋突破境界（寿元 +40 载）、紫品及以上晋升内门三修、升职外门/内门/护法长老及护山老祖，以及二次确认降级回外门。
 - **分层弟子养成与掌门亲传/自动托管体系（v2.1.0）**：外门弟子保留由天资与境界分配的纯攻防血三维；晋升内门后解锁「修为 / 装备 / 功法 / 丹药」四维精养（主兵器/法衣/辅宝三法位、个人双功法修炼、灵丹淬体增寿），并支持收为「掌门亲传（+8%全属性光环、+25%战功、师尊传功、每日自主悟道）」或将其他内门弟子拜入亲传名下实现每日自动穿戴、自动服丹、自动修法与自动破境。
+- **弟子分类筛选排序、同系徒孙托管、刷怪生态与古风 BGM（v2.2.0）**：弟子列表新增「亲传弟子 / 长老 / 内门弟子 / 外门弟子」4 分类筛选与天资降序排序；同系流派（剑修/体修/符修）亲传方可收对应内门弟子为徒孙，晋升长老自动出师；大地图扩充 6 个安全距离生态敌群与分级复活（不足 3 群自动加速复活）；内置《浮云问道》《古阵斗法》中式五声音阶古风 BGM 并于设置页开放 BGM/音效双音量滑块；同步备齐 TapTap 商店页图标、宣传横幅与 5 张 1920×1080 实机截图（均已通过 `taptap-cli` 规则校验）。
 
 ## 目录结构
 
@@ -72,3 +73,4 @@ Godot_v4.7.2-stable_win64_console.exe --path godot_project --script res://script
 | ![战斗底部技能与左侧弟子栏](docs/audit_screens/15_tower_battle.png) | ![长按技能详情与收起弟子栏](docs/audit_screens/26_battle_skill_detail_collapsed.png) | ![统一宗门设置中心](docs/audit_screens/21_settings_hub.png) |
 | ![卡片化宗门建设](docs/audit_screens/27_city_halls_redesigned.png) | ![天命问仙骰盘](docs/audit_screens/28_city_recruit_dice.png) | ![真物理玉骰翻滚](docs/audit_screens/30_city_recruit_rolling.png) |
 | ![金品天骄出卡揭晓](docs/audit_screens/29_city_recruit_card_reveal.png) | ![外门三维资质卡片](docs/audit_screens/33_outer_disciple_stats.png) | ![内门四维精养与亲传托管](docs/audit_screens/32_inner_disciple_cultivation.png) |
+| ![弟子四分类筛选与同系徒孙](docs/audit_screens/34_sect_roster_filtered.png) | ![古风BGM与双音量滑块](docs/audit_screens/35_settings_audio_sliders.png) | ![TapTap商店宣传横幅](docs/store_assets/header_banner_1920x1080.png) |

@@ -592,45 +592,102 @@ func _init_world() -> void:
 	spawn_world_enemies()
 
 func spawn_world_enemies() -> void:
-	var wscale := 1.0 + float(world_wave - 1) * 0.18
-	var extra := mini(4, world_wave - 1)
-	world_enemies = [
+	world_enemies.clear()
+	for eid in ["e1", "e6", "e2", "e3", "e4", "e5"]:
+		_spawn_enemy_from_template(eid, false)
+
+func _world_enemy_templates() -> Array[Dictionary]:
+	var wscale: float = 1.0 + float(world_wave - 1) * 0.18
+	var extra: int = mini(4, world_wave - 1)
+	var templates: Array[Dictionary] = [
 		{
-			"id": "e1", "name": "黑风岭妖狼群", "faction": "妖兽", "role_key": "beast_wolf",
+			"id": "e1", "tier_scale": 0.85, "respawn_days": 1, "name": "黑风岭妖狼群", "faction": "妖兽", "role_key": "beast_wolf",
 			"pos": Vector2(740, 490), "origin": Vector2(740, 490), "wave_scale": wscale,
 			"formation_hint": "群狼散扑之势，列稳玄龟守元阵迎击即可逐个击破。",
 			"squads": [{"unit_id": "beast_wolf", "count": 7 + extra}], "reward_stones": int(160 * wscale),
 			"loot_pool": ["wolf_fang", "spirit_herb"]
 		},
 		{
-			"id": "e2", "name": "血煞门劫修小队", "faction": "魔道", "role_key": "demon",
+			"id": "e2", "tier_scale": 1.05, "respawn_days": 2, "name": "血煞门劫修小队", "faction": "魔道", "role_key": "demon",
 			"pos": Vector2(1060, 430), "origin": Vector2(1060, 430), "wave_scale": wscale,
 			"formation_hint": "魔道散修嗜杀猛冲，善绕后偷袭符修，建议切结阵固守稳守两翼。",
 			"squads": [{"unit_id": "demon", "count": 6 + extra}, {"unit_id": "beast_wolf", "count": 3}], "reward_stones": int(240 * wscale),
 			"loot_pool": ["blood_core", "fire_talisman"]
 		},
 		{
-			"id": "e3", "name": "赤阳宗巡山队", "faction": "敌宗", "role_key": "enemy_sect",
+			"id": "e3", "tier_scale": 1.05, "respawn_days": 2, "name": "赤阳宗巡山队", "faction": "敌宗", "role_key": "enemy_sect",
 			"pos": Vector2(1220, 220), "origin": Vector2(1220, 220), "wave_scale": wscale,
 			"formation_hint": "赤阳宗体修顶前、剑修居中齐射，宜以破军阵切后排再催动万剑齐发。",
 			"squads": [{"unit_id": "enemy_sect", "count": 7 + extra}, {"unit_id": "inner_tank", "count": 2}], "reward_stones": int(310 * wscale),
 			"loot_pool": ["iron_sword", "spirit_herb"]
 		},
 		{
-			"id": "e4", "name": "寒潭黑水玄蛟", "faction": "妖兽首领", "role_key": "beast_wyrm",
+			"id": "e4", "tier_scale": 1.28, "respawn_days": 3, "name": "寒潭黑水玄蛟", "faction": "妖兽首领", "role_key": "beast_wyrm",
 			"pos": Vector2(760, 190), "origin": Vector2(760, 190), "wave_scale": wscale,
 			"formation_hint": "化形妖兽统领狼群，注意其红圈蓄力黑水翻江，及时施放玄龟固阵。",
 			"squads": [{"unit_id": "beast_wyrm", "count": 1}, {"unit_id": "beast_wolf", "count": 6 + extra}], "reward_stones": int(520 * wscale),
 			"loot_pool": ["blood_core", "array_plate", "wind_robe"]
 		},
 		{
-			"id": "e5", "name": "上古剑冢傀儡阵", "faction": "古阵遗族", "role_key": "ancient_golem",
+			"id": "e5", "tier_scale": 1.25, "respawn_days": 3, "name": "上古剑冢傀儡阵", "faction": "古阵遗族", "role_key": "ancient_golem",
 			"pos": Vector2(1420, 340), "origin": Vector2(1420, 340), "wave_scale": wscale,
 			"formation_hint": "上古青铜剑傀儡皮糙肉厚且善重击震地，宜以破军锥锋阵破甲并施放五行天雷。",
 			"squads": [{"unit_id": "ancient_golem", "count": 2 + mini(2, world_wave - 1)}, {"unit_id": "enemy_sect", "count": 4 + extra}], "reward_stones": int(440 * wscale),
 			"loot_pool": ["blood_core", "jade_sword", "spirit_pet"]
+		},
+		{
+			"id": "e6", "tier_scale": 0.88, "respawn_days": 1, "name": "青林散修哨", "faction": "散修", "role_key": "enemy_sect",
+			"pos": Vector2(260, 220), "origin": Vector2(260, 220), "wave_scale": wscale,
+			"formation_hint": "散修哨队人数不多，稳住阵脚即可逐一击破。",
+			"squads": [{"unit_id": "enemy_sect", "count": 5 + extra}], "reward_stones": int(170 * wscale),
+			"loot_pool": ["spirit_herb", "wolf_fang"]
 		}
 	]
+	return templates
+
+func _enemy_pos_is_safe(pos: Vector2) -> bool:
+	for settlement in settlements:
+		var settlement_pos: Vector2 = settlement.get("pos", Vector2.ZERO)
+		if pos.distance_to(settlement_pos) < 135.0:
+			return false
+	for enemy in world_enemies:
+		var enemy_pos: Vector2 = enemy.get("pos", Vector2.ZERO)
+		if pos.distance_to(enemy_pos) < 110.0:
+			return false
+	return true
+
+func _pick_safe_enemy_pos(anchor: Vector2) -> Vector2:
+	for attempt in range(12):
+		var candidate: Vector2 = Vector2(clampf(anchor.x + randf_range(-60.0, 60.0), 180.0, 1520.0), clampf(anchor.y + randf_range(-60.0, 60.0), 120.0, 620.0))
+		if _enemy_pos_is_safe(candidate):
+			return candidate
+	# 在整张可用地图上寻找距离锚点最近的安全网格点。
+	var nearest: Vector2 = Vector2.INF
+	var nearest_dist: float = INF
+	for x in range(180, 1521, 5):
+		for y in range(120, 621, 5):
+			var candidate: Vector2 = Vector2(x, y)
+			var distance: float = candidate.distance_squared_to(anchor)
+			if distance < nearest_dist and _enemy_pos_is_safe(candidate):
+				nearest = candidate
+				nearest_dist = distance
+	return nearest
+
+func _spawn_enemy_from_template(eid: String, announce: bool) -> bool:
+	for template in _world_enemy_templates():
+		if str(template.get("id", "")) != eid:
+			continue
+		var anchor: Vector2 = template.get("origin", Vector2.ZERO)
+		var pos: Vector2 = _pick_safe_enemy_pos(anchor)
+		if not pos.is_finite():
+			return false
+		template["pos"] = pos
+		template["wave_scale"] = float(template.get("wave_scale", 1.0)) * float(template.get("tier_scale", 1.0))
+		world_enemies.append(template)
+		if announce:
+			chronicle.append("[妖踪] %s 再度现身九州！" % str(template.get("name", "")))
+		return true
+	return false
 
 func get_realm_info() -> Dictionary:
 	return REALMS[clampi(realm_idx, 0, REALMS.size() - 1)]
@@ -1435,7 +1492,7 @@ func gain_battle_rewards(won: bool, enemy_group: Dictionary, ally_losses_by_uid:
 			var eid_str := str(enemy_group.get("id", ""))
 			world_enemies.erase(enemy_group)
 			if eid_str != "":
-				enemy_respawns.append({"id": eid_str, "days": 2})
+				enemy_respawns.append({"id": eid_str, "days": int(enemy_group.get("respawn_days", 2))})
 			if world_enemies.is_empty():
 				world_wave += 1
 				enemy_respawns.clear()
@@ -1462,7 +1519,7 @@ func advance_time(minutes_delta: float) -> void:
 			dao_heart = mini(100, dao_heart + 3)
 			cultivation_qi += 8
 			heal_wounded(1)
-	if day_minutes >= 24 * 60:
+	while day_minutes >= 24 * 60:
 		day_minutes -= 24 * 60
 		day_count += 1
 		_tick_daily_disciple_cultivation()
@@ -1482,10 +1539,12 @@ func advance_time(minutes_delta: float) -> void:
 			month_count += 1
 		refresh_market_prices()
 		var rem_respawns: Array[Dictionary] = []
+		var respawn_step: int = 2 if world_enemies.size() < 3 else 1
 		for rp in enemy_respawns:
-			var left_d := int(rp.get("days", 1)) - 1
+			var left_d: int = int(rp.get("days", 1)) - respawn_step
 			if left_d <= 0:
-				_respawn_single_enemy(str(rp.get("id", "")))
+				if not _respawn_single_enemy(str(rp.get("id", ""))):
+					rem_respawns.append({"id": str(rp.get("id", "")), "days": 0})
 			else:
 				rem_respawns.append({"id": str(rp.get("id", "")), "days": left_d})
 		enemy_respawns = rem_respawns
@@ -2382,22 +2441,11 @@ func sell_item_at_market(item_id: String, count: int = 1) -> String:
 	state_changed.emit()
 	return "按今日行情售出【%s】×%d，获灵石 +%d！" % [ITEM_DEFS[item_id].name, count, gain]
 
-func _respawn_single_enemy(eid: String) -> void:
+func _respawn_single_enemy(eid: String) -> bool:
 	for existing in world_enemies:
-		if str(existing.id) == eid:
-			return
-	var wscale := 1.0 + float(world_wave - 1) * 0.18
-	var extra := mini(4, world_wave - 1)
-	var templates := {
-		"e1": {"id": "e1", "name": "黑风岭妖狼群", "faction": "妖兽", "role_key": "beast_wolf", "pos": Vector2(740, 490), "origin": Vector2(740, 490), "wave_scale": wscale, "formation_hint": "群狼散扑之势，列稳玄龟守元阵迎击。", "squads": [{"unit_id": "beast_wolf", "count": 7 + extra}], "reward_stones": int(160 * wscale), "loot_pool": ["wolf_fang", "spirit_herb"]},
-		"e2": {"id": "e2", "name": "血煞门劫修小队", "faction": "魔道", "role_key": "demon", "pos": Vector2(1060, 430), "origin": Vector2(1060, 430), "wave_scale": wscale, "formation_hint": "魔道劫修嗜杀猛冲，建议切结阵固守。", "squads": [{"unit_id": "demon", "count": 6 + extra}, {"unit_id": "beast_wolf", "count": 3}], "reward_stones": int(240 * wscale), "loot_pool": ["blood_core", "fire_talisman"]},
-		"e3": {"id": "e3", "name": "赤阳宗巡山队", "faction": "敌宗", "role_key": "enemy_sect", "pos": Vector2(1220, 220), "origin": Vector2(1220, 220), "wave_scale": wscale, "formation_hint": "赤阳宗体修顶前剑修齐射，宜以破军阵破之。", "squads": [{"unit_id": "enemy_sect", "count": 7 + extra}, {"unit_id": "inner_tank", "count": 2}], "reward_stones": int(310 * wscale), "loot_pool": ["iron_sword", "spirit_herb"]},
-		"e4": {"id": "e4", "name": "寒潭黑水玄蛟", "faction": "妖兽首领", "role_key": "beast_wyrm", "pos": Vector2(760, 190), "origin": Vector2(760, 190), "wave_scale": wscale, "formation_hint": "化形妖兽统领狼群，注意规避蓄力重击。", "squads": [{"unit_id": "beast_wyrm", "count": 1}, {"unit_id": "beast_wolf", "count": 6 + extra}], "reward_stones": int(520 * wscale), "loot_pool": ["blood_core", "array_plate", "wind_robe"]},
-		"e5": {"id": "e5", "name": "上古剑冢傀儡阵", "faction": "古阵遗族", "role_key": "ancient_golem", "pos": Vector2(1420, 340), "origin": Vector2(1420, 340), "wave_scale": wscale, "formation_hint": "上古青铜剑傀儡防御极高，宜施放五行天雷破甲。", "squads": [{"unit_id": "ancient_golem", "count": 2 + mini(2, world_wave - 1)}, {"unit_id": "enemy_sect", "count": 4 + extra}], "reward_stones": int(440 * wscale), "loot_pool": ["blood_core", "jade_sword", "spirit_pet"]}
-	}
-	if templates.has(eid):
-		world_enemies.append(templates[eid])
-		chronicle.append("[妖踪] %s 再度现身九州！" % templates[eid].name)
+		if str(existing.get("id", "")) == eid:
+			return true
+	return _spawn_enemy_from_template(eid, true)
 
 func get_talent_tier_by_sum(total: int) -> Dictionary:
 	for td in RECRUIT_TALENT_TIERS:
@@ -2568,6 +2616,9 @@ func promote_roster_to_elder(rid: String) -> String:
 		return "功勋不足（封授【%s】需 %d 功勋）" % [str(nxt.name), req_m]
 	d["merit"] = int(d.get("merit", 0)) - req_m
 	d["unit_id"] = str(nxt.uid)
+	if str(d.get("mentor_mode", "none")) == "auto":
+		d["mentor_mode"] = "none"
+		d["mentor_id"] = ""
 	sync_squads_from_roster()
 	chronicle.append("[宗门封授] %s 战功赫赫，正式升职为【%s】！" % [str(d.name), str(nxt.name)])
 	state_changed.emit()
@@ -2649,11 +2700,26 @@ func set_roster_as_player_direct(rid: String) -> String:
 	state_changed.emit()
 	return "已收为掌门亲传"
 
+func get_disciple_branch(unit_id: String) -> String:
+	match unit_id:
+		"inner_sword", "outer_elder", "ancestor":
+			return "sword"
+		"inner_tank", "guardian_elder":
+			return "tank"
+		"inner_talisman", "inner_elder":
+			return "talisman"
+	return ""
+
+func is_inner_disciple(unit_id: String) -> bool:
+	return unit_id in ["inner_sword", "inner_tank", "inner_talisman"]
+
 func assign_roster_to_mentor(rid: String, mentor_rid: String) -> String:
 	var d: Dictionary = get_roster_disciple(rid)
 	var mentor: Dictionary = get_roster_disciple(mentor_rid)
-	if rid == mentor_rid or d.is_empty() or mentor.is_empty() or not is_inner_or_above(str(d.get("unit_id", ""))) or not is_inner_or_above(str(mentor.get("unit_id", ""))) or str(mentor.get("mentor_mode", "none")) != "player":
+	if rid == mentor_rid or d.is_empty() or mentor.is_empty() or not is_inner_disciple(str(d.get("unit_id", ""))) or not is_inner_or_above(str(mentor.get("unit_id", ""))) or str(mentor.get("mentor_mode", "none")) != "player":
 		return "只能拜其他掌门亲传为师，且须为内门弟子"
+	if get_disciple_branch(str(d.get("unit_id", ""))) != get_disciple_branch(str(mentor.get("unit_id", ""))):
+		return "同系相传：仅同流派内门弟子可拜入其门下"
 	if str(d.get("mentor_mode", "none")) == "player":
 		_clear_mentored(rid)
 	d["mentor_mode"] = "auto"

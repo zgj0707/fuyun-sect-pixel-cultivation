@@ -29,18 +29,21 @@ func _swap_view(script_res: GDScript, pre_add_setup: Callable = Callable(), post
 		post_add_setup.call(view)
 
 func show_title() -> void:
+	AudioMgr.play_bgm("world")
 	_swap_view(TitleScreenScript, Callable(), func(v: Control) -> void:
 		v.start_new_game.connect(show_creation)
 		v.continue_game.connect(func(): show_world_map(true))
 	)
 
 func show_creation() -> void:
+	AudioMgr.play_bgm("world")
 	_swap_view(CreationScreenScript, Callable(), func(v: Control) -> void:
 		v.back_to_title.connect(show_title)
 		v.creation_completed.connect(func(): show_world_map(true))
 	)
 
 func show_world_map(with_loading: bool = false) -> void:
+	AudioMgr.play_bgm("world")
 	if with_loading:
 		var ov := Control.new()
 		ov.set_script(LoadingOverlayScript)
@@ -59,6 +62,7 @@ func show_world_map(with_loading: bool = false) -> void:
 			c.move_to_front()
 
 func show_tower(returning_from_battle: bool = false, battle_won: bool = true) -> void:
+	AudioMgr.play_bgm("world")
 	_swap_view(
 		TowerScreenScript,
 		func(v: Control) -> void: v.setup_return(returning_from_battle, battle_won),
@@ -68,6 +72,7 @@ func show_tower(returning_from_battle: bool = false, battle_won: bool = true) ->
 	)
 
 func show_city(settlement: Dictionary) -> void:
+	AudioMgr.play_bgm("world")
 	var ov := Control.new()
 	ov.set_script(LoadingOverlayScript)
 	add_child(ov)
@@ -83,6 +88,7 @@ func show_city(settlement: Dictionary) -> void:
 			c.move_to_front()
 
 func show_battle(enemy_group: Dictionary, from_tower: bool = false) -> void:
+	AudioMgr.play_bgm("battle")
 	var ov := Control.new()
 	ov.set_script(LoadingOverlayScript)
 	add_child(ov)

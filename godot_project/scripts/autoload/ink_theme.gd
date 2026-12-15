@@ -49,6 +49,9 @@ func save_settings() -> void:
 		"ui_mode": ui_mode,
 		"quality_level": quality_level,
 		"sfx_enabled": AudioMgr.sfx_enabled,
+		"bgm_enabled": AudioMgr.bgm_enabled,
+		"bgm_volume": AudioMgr.bgm_volume,
+		"sfx_volume": AudioMgr.sfx_volume,
 		"reduce_shake": AudioMgr.reduce_shake
 	}
 	var f := FileAccess.open(SETTINGS_PATH, FileAccess.WRITE)
@@ -73,6 +76,9 @@ func load_settings() -> void:
 		quality_level = ql
 	AudioMgr.sfx_enabled = bool(d.get("sfx_enabled", not bool(d.get("muted", false))))
 	AudioMgr.reduce_shake = bool(d.get("reduce_shake", false))
+	AudioMgr.set_bgm_volume(float(d.get("bgm_volume", 0.70)))
+	AudioMgr.set_sfx_volume(float(d.get("sfx_volume", 0.85)))
+	AudioMgr.set_bgm_enabled(bool(d.get("bgm_enabled", true)))
 
 func _load_ui_tex(name: String) -> ImageTexture:
 	if _tex_cache.has(name):
