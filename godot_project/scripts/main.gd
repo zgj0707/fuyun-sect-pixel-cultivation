@@ -49,6 +49,8 @@ func show_world_map(with_loading: bool = false) -> void:
 		v.back_to_title.connect(show_title)
 		v.enter_battle.connect(func(eg: Dictionary): show_battle(eg, false))
 		v.enter_tower.connect(func(): show_tower(false, true))
+		if with_loading and not GameState.has_seen_story("story_prologue"):
+			v.play_story("story_prologue", false)
 	)
 	for c in get_children():
 		if c.get_script() == LoadingOverlayScript:

@@ -119,5 +119,36 @@ func _init() -> void:
 		await process_frame
 	await _snap("15_tower_battle.png")
 
+	# 12. v1.3.0 掌门绝技运镜特写 + 星芒炫光 + 水墨震荡波实机帧
+	tbattle._cast_leader_skill()
+	tbattle._cast_edict("five")
+	await create_timer(0.12).timeout
+	for _k in range(2):
+		await process_frame
+	var img_cin: Image = root.get_texture().get_image()
+	img_cin.save_png(OUT_DIR + "/18_battle_cinematic.png")
+	print("CAPTURED:18_battle_cinematic.png")
+
+	# 13. v1.3.0 开宗序章《浮云残灯》剧场
+	main_scene.show_world_map(false)
+	await create_timer(0.3).timeout
+	var world3: Control = main_scene._current_view
+	world3.play_story("story_prologue", false)
+	await create_timer(0.9).timeout
+	await _snap("16_story_prologue.png")
+	for c in world3._modal_layer.get_children():
+		c.queue_free()
+
+	# 14. v1.3.0 苏清璃红颜仙缘《冷月孤剑》分支抉择剧场
+	var sd2: Control = Control.new()
+	sd2.set_script(load("res://scripts/ui/story_dialog.gd"))
+	sd2.setup("story_su_qingli", false)
+	world3._modal_layer.add_child(sd2)
+	await create_timer(0.2).timeout
+	sd2._line_idx = 2
+	sd2._show_current_line()
+	sd2._advance_line()
+	await _snap("17_story_beauty.png")
+
 	print("AUDIT_CAPTURE_DONE")
 	quit()

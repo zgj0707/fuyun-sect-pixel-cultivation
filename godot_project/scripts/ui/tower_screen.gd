@@ -109,6 +109,12 @@ func _ready() -> void:
 				_show_summary_modal(true)
 			elif bool(GameState.active_tower_run.get("pending_blessing", false)):
 				_open_blessing_modal(bool(GameState.active_tower_run.get("pending_rare", false)))
+	elif not GameState.has_seen_story("story_tower_intro"):
+		var sd := Control.new()
+		sd.set_script(load("res://scripts/ui/story_dialog.gd"))
+		sd.setup("story_tower_intro", false)
+		sd.story_finished.connect(func(_sid: String, _msg: String): _refresh_view())
+		_modal_layer.add_child(sd)
 
 func _get_realm_tier_name(floor_num: int) -> String:
 	if floor_num <= 3:

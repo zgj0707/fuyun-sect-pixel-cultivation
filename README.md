@@ -15,7 +15,8 @@
 - **宗门传承与师徒谱系树**：开局拥有亲传弟子，可寻访灵童拜入掌门或二代弟子门下形成再传谱系，支持师尊灌顶传功反哺悟道点，并可晋升宗门大殿品阶（练气宗门 → 筑基宗门 → 金丹宗门 → 元婴圣地）。
 - **红颜阁与双修仙缘**：4 位专属水墨像素立绘红颜（苏清璃、云芷、林晚照、白夭夭），支持结缘、每日双修吐纳、赠礼提升好感品阶、主护道常驻光环以及战场 `[G]` 同心援护绝学。
 - **镇妖古塔（Rogue 爬塔）**：9 层 3 重天分支节点（妖阵死斗、魔道精英、古修奇遇、灵泉休整、3 大守关妖王），6 种实时战场环境法则词条，战后三选一 18 种可叠加天道赐福，撤离或通关带回大量悟道残页与同心玉佩反哺宗门。
-- **五大修仙古阵、宗门灵力池与掌门绝技**：战前择定玄龟守元阵、青莲剑阵、八卦两仪阵、五行散灵阵、破军锥锋阵；战中自然聚灵并可通过攻击/击杀充能至宗门灵力池，催动万剑齐发、玄龟固阵、五行天雷三大神通，亦可释放掌门本命绝技 `[F]`（青锋破月斩 / 碧霄贯虹剑）与红颜援护 `[G]`。
+- **修仙剧情剧场与仙缘分支**：内置 8 段完整古风修仙剧场（《浮云残灯》等 4 章主线里程碑 + 苏清璃/云芷/林晚照/白夭夭 4 位红颜专属仙缘），含水墨像素剧情背景与守山老祖/赤阳少主立绘、左右对称高亮演播与修仙抉择奖励，可在红颜阁与仙途录随时重温。
+- **动态运镜、水墨炫光与五大修仙古阵**：战前择定玄龟守元阵、青莲剑阵、八卦两仪阵、五行散灵阵、破军锥锋阵；战中自然聚灵并可通过攻击/击杀充能至宗门灵力池，催动万剑齐发、玄龟固阵、五行天雷三大神通，释放掌门本命绝技 `[F]` 与红颜援护 `[G]` 时触发平滑镜头推近特写、十字星芒炫光爆发与双层水墨震荡波。
 
 ## 目录结构
 
@@ -53,3 +54,4 @@ Godot_v4.7.2-stable_win64_console.exe --path godot_project --script res://script
 | ![山门炼丹房](docs/audit_screens/04_sect_hall.png) | ![本命法位](docs/audit_screens/06_modal_items.png) | ![实机古阵斗法](docs/audit_screens/09_battle_combat.png) |
 | ![宗门师徒谱系](docs/audit_screens/10_sect_lineage.png) | ![红颜阁](docs/audit_screens/11_beauty_hall.png) | ![四大道脉悟道盘](docs/audit_screens/12_skill_tree.png) |
 | ![镇妖古塔分支](docs/audit_screens/13_tower_map.png) | ![天道赐福三选一](docs/audit_screens/14_tower_blessing.png) | ![古塔妖虎战](docs/audit_screens/15_tower_battle.png) |
+| ![开宗序章剧场](docs/audit_screens/16_story_prologue.png) | ![红颜仙缘抉择](docs/audit_screens/17_story_beauty.png) | ![运镜炫光绝技](docs/audit_screens/18_battle_cinematic.png) |

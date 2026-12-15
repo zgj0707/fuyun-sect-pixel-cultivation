@@ -369,6 +369,7 @@ var beauties_state: Dictionary = {}
 var active_beauty_id: String = "su_qingli"
 var active_tower_run: Dictionary = {}
 var last_battle_won: bool = true
+var seen_stories: Array[String] = []
 
 var player_name: String = "清虚道长"
 var player_title: String = "浮云宗 少宗主"
@@ -462,6 +463,7 @@ func new_game_defaults() -> void:
 	active_beauty_id = "su_qingli"
 	active_tower_run = {}
 	last_battle_won = true
+	seen_stories = []
 
 	lineage_disciples = [
 		{
@@ -1340,6 +1342,7 @@ func save_to_slot(slot: int) -> bool:
 		"sect_prestige": sect_prestige, "tower_best_floor": tower_best_floor,
 		"lineage_disciples": lineage_disciples, "beauties_state": beauties_state,
 		"active_beauty_id": active_beauty_id, "active_tower_run": active_tower_run,
+		"seen_stories": seen_stories,
 		"day_minutes": day_minutes, "day_count": day_count, "month_count": month_count, "year_count": year_count,
 		"chronicle": chronicle, "spell_levels": spell_levels,
 		"equipped": equipped, "artifact_refine": artifact_refine,
@@ -1448,8 +1451,66 @@ func load_from_slot(slot: int) -> bool:
 	var atr: Variant = d.get("active_tower_run", {})
 	if typeof(atr) == TYPE_DICTIONARY:
 		active_tower_run = atr
+	seen_stories.clear()
+	for sid in d.get("seen_stories", []):
+		seen_stories.append(str(sid))
 	state_changed.emit()
 	return true
+
+func has_seen_story(story_id: String) -> bool:
+	return story_id in seen_stories
+
+func mark_story_seen(story_id: String) -> void:
+	if not (story_id in seen_stories):
+		seen_stories.append(story_id)
+		state_changed.emit()
+
+func apply_story_reward(reward: Dictionary) -> String:
+	var parts: Array[String] = []
+	if int(reward.get("stones", 0)) > 0:
+		var st := int(reward.stones)
+		spirit_stones += st
+		parts.append("灵石+%d" % st)
+	if int(reward.get("qi", 0)) > 0:
+		var q := int(reward.qi)
+		cultivation_qi += q
+		parts.append("修为+%d" % q)
+	if int(reward.get("dao_heart", 0)) > 0:
+		var dh := int(reward.dao_heart)
+		dao_heart = mini(100, dao_heart + dh)
+		parts.append("道心+%d" % dh)
+	if int(reward.get("skill_points", 0)) > 0:
+		var sp := int(reward.skill_points)
+		skill_points += sp
+		parts.append("悟道点+%d" % sp)
+	if int(reward.get("dao_pages", 0)) > 0:
+		var dp := int(reward.dao_pages)
+		dao_pages += dp
+		parts.append("悟道残页+%d" % dp)
+	if int(reward.get("reputation", 0)) > 0:
+		var rp := int(reward.reputation)
+		reputation += rp
+		parts.append("声望+%d" % rp)
+	if str(reward.get("item_id", "")) != "":
+		var iid := str(reward.item_id)
+		var cnt := int(reward.get("item_cnt", 1))
+		add_item(iid, cnt)
+		if ITEM_DEFS.has(iid):
+			parts.append("%s×%d" % [ITEM_DEFS[iid].name, cnt])
+	if str(reward.get("beauty_id", "")) != "":
+		var bid := str(reward.beauty_id)
+		var aff := int(reward.get("affinity", 20))
+		var bst := get_beauty_state(bid)
+		beauties_state[bid] = {
+			"unlocked": bool(bst.get("unlocked", true)),
+			"affinity": int(bst.get("affinity", 0)) + aff,
+			"dual_day": int(bst.get("dual_day", -1))
+		}
+		parts.append("好感+%d" % aff)
+	var out := "、".join(parts) if parts.size() > 0 else "铭记于心"
+	chronicle.append("[仙缘] 剧情抉择收获：%s。" % out)
+	state_changed.emit()
+	return "仙缘收获：%s！" % out
 
 # ==================== 宗门传承系统 ====================
 

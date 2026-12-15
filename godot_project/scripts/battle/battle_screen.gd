@@ -677,6 +677,9 @@ func _cast_edict(eid: String) -> void:
 			if e.pos.distance_to(center) < 130.0:
 				_apply_damage(e, dmg, null, true)
 		_canvas.edict_fx.append({"kind": "five", "pos": center, "age": 0.0, "life": 0.85})
+		_canvas.flares.append({"pos": center, "radius": 96.0, "age": 0.0, "life": 0.42, "color": Color("#ffe885")})
+		_canvas.shockwaves.append({"pos": center, "radius": 165.0, "age": 0.0, "life": 0.46, "color": Color("#e85d46")})
+		_canvas.focus_camera(center, 1.13, 0.34)
 		_canvas.add_trauma(0.62)
 		_hitstop_timer = maxf(_hitstop_timer, 0.065)
 		AudioMgr.play_sfx("edict_five", -4.0, 0.03)
@@ -710,6 +713,9 @@ func _cast_leader_skill() -> void:
 	var sname := "碧霄贯虹剑" if is_jade else "青锋破月斩"
 	var dmg := float(leader.atk) * (2.65 if is_jade else 2.25) * (1.0 + float(tb.get("leader_boost", 0.0)))
 	_canvas.edict_fx.append({"kind": "leader_slash", "start": leader.pos, "pos": best_e.pos, "age": 0.0, "life": 0.48})
+	_canvas.flares.append({"pos": best_e.pos, "radius": 110.0, "age": 0.0, "life": 0.42, "color": Color("#fff3b8")})
+	_canvas.shockwaves.append({"pos": best_e.pos, "radius": 150.0, "age": 0.0, "life": 0.44, "color": InkTheme.GOLD_BRIGHT})
+	_canvas.focus_camera(best_e.pos, 1.15, 0.38)
 	_canvas.flash_alpha = 0.24
 	_canvas.flash_color = Color("#fff3b8")
 	_canvas.add_trauma(0.56)
@@ -739,6 +745,9 @@ func _cast_beauty_skill() -> void:
 
 	if bid == "su_qingli":
 		_canvas.edict_fx.append({"kind": "beauty_aura", "pos": Vector2(760, 350), "age": 0.0, "life": 0.72, "color": Color("#8ce0ff")})
+		_canvas.flares.append({"pos": Vector2(760, 350), "radius": 120.0, "age": 0.0, "life": 0.50, "color": Color("#9cdcf2")})
+		_canvas.shockwaves.append({"pos": Vector2(760, 350), "radius": 220.0, "age": 0.0, "life": 0.55, "color": Color("#8ce0ff")})
+		_canvas.focus_camera(Vector2(760, 350), 1.13, 0.38)
 		_canvas.flash_alpha = 0.26
 		_canvas.flash_color = Color("#9cdcf2")
 		for e in enemies:
@@ -1150,6 +1159,7 @@ func _apply_damage(target: Dictionary, raw_dmg: float, source: Variant, is_crit:
 		_canvas.add_trauma(0.26)
 		_hitstop_timer = maxf(_hitstop_timer, 0.042)
 		_spawn_burst(target.pos, InkTheme.GOLD_BRIGHT, 6, 70.0)
+		_canvas.flares.append({"pos": target.pos, "radius": 38.0, "age": 0.0, "life": 0.24, "color": InkTheme.GOLD_BRIGHT})
 		AudioMgr.play_sfx("hit_crit", -6.0, 0.08)
 	else:
 		_spawn_burst(target.pos, Color("#24292d"), 3, 42.0)
@@ -1214,7 +1224,8 @@ func _step_vfx(delta: float) -> void:
 	for list in [
 		_canvas.projectiles, _canvas.ripples, _canvas.floating_texts,
 		_canvas.dead_ghosts, _canvas.sky_swords, _canvas.slashes,
-		_canvas.particles, _canvas.telegraphs, _canvas.edict_fx
+		_canvas.particles, _canvas.telegraphs, _canvas.edict_fx,
+		_canvas.flares, _canvas.shockwaves
 	]:
 		for i in range(list.size() - 1, -1, -1):
 			list[i].age += delta

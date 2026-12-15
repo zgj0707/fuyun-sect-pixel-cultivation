@@ -123,5 +123,25 @@ func _init() -> void:
 	var fin_res: Dictionary = gs.finish_tower_run(true)
 	assert(int(fin_res.stones) > 0, "Tower finish payout failed")
 
+	# 5. v1.3.0 剧情剧场、奖励结算、seen_stories 存读档与镜头炫光验证
+	var story_data_res: GDScript = load("res://scripts/data/story_data.gd")
+	assert(story_data_res.STORIES.size() == 8, "Expected 8 stories in StoryData")
+	var sd: Control = Control.new()
+	sd.set_script(load("res://scripts/ui/story_dialog.gd"))
+	sd.setup("story_prologue", false)
+	root.add_child(sd)
+	await process_frame
+	sd._on_skip()
+	await process_frame
+	assert(gs.has_seen_story("story_prologue"), "story_prologue should be marked seen")
+	assert(gs.save_to_slot(2), "Save slot 2 failed")
+	gs.seen_stories.clear()
+	assert(gs.load_from_slot(2), "Load slot 2 failed")
+	assert(gs.has_seen_story("story_prologue"), "Loaded seen_stories mismatch")
+
+	battle._canvas.focus_camera(Vector2(760, 350), 1.15, 0.35)
+	assert(battle._canvas.cam_target_zoom > 1.1, "Camera zoom target not set")
+	assert(battle._canvas.flares.size() > 0 and battle._canvas.shockwaves.size() > 0, "Flares or shockwaves missing")
+
 	print("SMOKE_DEEP_PASS")
 	quit()

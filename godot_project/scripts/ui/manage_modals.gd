@@ -1,5 +1,7 @@
 extends Control
-## 四大核心玉简弹窗：法宝(5大本命法位+祭炼温养) / 功法(破境台+四大道脉) / 宗门(名册+5层晋升树) / 仙途(目标+悬赏+传闻+纪事)
+## 四大核心玉简弹窗：法宝(5大本命法位+祭炼温养) / 功法(破境台+四大道脉) / 宗门(名册+5层晋升树) / 红颜 / 仙途
+
+const StoryDialogScript = preload("res://scripts/ui/story_dialog.gd")
 
 var _tab: String = "items"
 var _sub_item_cat: String = "all" # all | artifact | pill | material
@@ -942,9 +944,12 @@ func _render_quests() -> void:
 	rt.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0))
 	rv.add_child(rt)
 
+	var sc_box := ScrollContainer.new()
+	sc_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	rv.add_child(sc_box)
 	var txt := Label.new()
 	txt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	txt.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	txt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	txt.add_theme_color_override("font_color", InkTheme.INK_DARK)
 	txt.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0))
 	var out_lines := ["【九州传闻】"]
@@ -954,7 +959,19 @@ func _render_quests() -> void:
 	for c in GameState.chronicle:
 		out_lines.append(c)
 	txt.text = "\n".join(out_lines)
-	rv.add_child(txt)
+	sc_box.add_child(txt)
+
+	var story_row := HBoxContainer.new()
+	story_row.add_theme_constant_override("separation", 6)
+	rv.add_child(story_row)
+	for st_spec in [["序章 浮云残灯", "story_prologue"], ["灵脉初开", "story_vein"], ["镇妖初鸣", "story_tower_intro"], ["赤阳问剑", "story_rival"]]:
+		var sb := Button.new()
+		sb.text = st_spec[0]
+		sb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sb.custom_minimum_size = Vector2(0, 34)
+		InkTheme.bind_button_juice(sb)
+		sb.pressed.connect(func(): _open_story_modal(st_spec[1], GameState.has_seen_story(st_spec[1])))
+		story_row.add_child(sb)
 
 func _render_sect_lineage() -> void:
 	if _recruit_candidates.is_empty():
@@ -1354,3 +1371,27 @@ func _render_beauty() -> void:
 				_render()
 			)
 			row2.add_child(gb)
+
+		var st_btn := Button.new()
+		var st_id := "story_" + str(sel_b.id)
+		st_btn.text = "重温仙缘往事" if GameState.has_seen_story(st_id) else "开启仙缘剧情 (+好感)"
+		st_btn.custom_minimum_size = Vector2(0, 40)
+		InkTheme.apply_button_variant(st_btn, "gold" if not GameState.has_seen_story(st_id) else "default")
+		InkTheme.bind_button_juice(st_btn)
+		st_btn.pressed.connect(func(): _open_story_modal(st_id, GameState.has_seen_story(st_id)))
+		rv.add_child(st_btn)
+
+func _open_story_modal(story_id: String, replay: bool = false) -> void:
+	if _frame != null:
+		_frame.visible = false
+	var sd := Control.new()
+	sd.set_script(StoryDialogScript)
+	sd.setup(story_id, replay)
+	sd.story_finished.connect(func(_sid: String, msg: String):
+		if _frame != null:
+			_frame.visible = true
+		if msg != "":
+			_feedback_lbl.text = msg
+		_render()
+	)
+	add_child(sd)

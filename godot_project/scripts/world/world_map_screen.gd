@@ -8,6 +8,7 @@ signal enter_tower
 const EncounterDialogScript = preload("res://scripts/ui/encounter_dialog.gd")
 const ManageModalsScript = preload("res://scripts/ui/manage_modals.gd")
 const EventDialogScript = preload("res://scripts/ui/event_dialog.gd")
+const StoryDialogScript = preload("res://scripts/ui/story_dialog.gd")
 
 var _top_stats_lbl: Label
 var _pause_btn: Button
@@ -28,6 +29,7 @@ var _event_cooldown: float = 0.0
 var _travel_event_dist: float = 0.0
 var _chase_enemy_id: String = ""
 var _pulse_t: float = 0.0
+var _spirit_orbs: Array[Dictionary] = []
 
 func _ready() -> void:
 	_map_tex = PixelArtGen.get_bg_texture("world_map_scroll")
@@ -35,6 +37,11 @@ func _ready() -> void:
 		_clouds.append({
 			"pos": Vector2(randf_range(0, 1800), randf_range(80, 960)),
 			"w": randf_range(160, 290), "spd": randf_range(7, 14)
+		})
+	for i in range(28):
+		_spirit_orbs.append({
+			"pos": Vector2(randf_range(60, 1740), randf_range(80, 1020)),
+			"r": randf_range(1.8, 3.8), "spd": randf_range(5.0, 12.0), "phase": randf() * TAU
 		})
 	_cam_offset = Vector2(640, 360) - GameState.world_pos * _cam_zoom
 	_clamp_camera()
@@ -85,6 +92,10 @@ func _process(delta: float) -> void:
 		c.pos.x += c.spd * delta
 		if c.pos.x > 1840.0:
 			c.pos.x = -c.w
+	for orb in _spirit_orbs:
+		orb.pos.y -= orb.spd * delta
+		if orb.pos.y < 60.0:
+			orb.pos.y = 1040.0
 	if _log_panel != null:
 		_log_panel.visible = (_modal_layer.get_child_count() == 0)
 	if not GameState.world_paused and _modal_layer.get_child_count() == 0:
@@ -227,6 +238,9 @@ func _draw() -> void:
 
 	for c in _clouds:
 		draw_rect(Rect2(c.pos.x, c.pos.y, c.w, 20), Color(0.95, 0.93, 0.88, 0.14))
+	for orb in _spirit_orbs:
+		var a := 0.25 + 0.20 * sin(_pulse_t * 2.2 + float(orb.phase))
+		draw_circle(orb.pos, float(orb.r), Color(0.76, 0.92, 0.84, a))
 
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	var tp := GameState.get_time_period()
@@ -419,6 +433,19 @@ func _open_manage_modal(tab: String) -> void:
 	modal.set_script(ManageModalsScript)
 	modal.open_tab(tab)
 	_modal_layer.add_child(modal)
+
+func play_story(story_id: String, replay: bool = false) -> void:
+	GameState.world_paused = true
+	_refresh_hud()
+	var sd := Control.new()
+	sd.set_script(StoryDialogScript)
+	sd.setup(story_id, replay)
+	sd.story_finished.connect(func(_sid: String, msg: String):
+		if msg != "" and _log_lbl != null:
+			_log_lbl.text = msg
+		_refresh_hud()
+	)
+	_modal_layer.add_child(sd)
 
 func _open_save_menu() -> void:
 	GameState.world_paused = true

@@ -14,6 +14,15 @@ var slashes: Array[Dictionary] = []
 var particles: Array[Dictionary] = []
 var telegraphs: Array[Dictionary] = []
 var edict_fx: Array[Dictionary] = []
+var flares: Array[Dictionary] = []
+var shockwaves: Array[Dictionary] = []
+var spirit_motes: Array[Dictionary] = []
+
+var cam_zoom: float = 1.0
+var cam_target_zoom: float = 1.0
+var cam_focus: Vector2 = Vector2(640, 360)
+var cam_target_focus: Vector2 = Vector2(640, 360)
+var cam_hold_timer: float = 0.0
 
 var phase: String = "deploy"
 var active_array: String = "xuangui"
@@ -41,10 +50,22 @@ func _ready() -> void:
 			"pos": Vector2(randf_range(0, 1280), randf_range(60, 620)),
 			"vx": randf_range(-24, -10), "vy": randf_range(8, 18)
 		})
+	for i in range(30):
+		spirit_motes.append({
+			"pos": Vector2(randf_range(20, 1260), randf_range(80, 640)),
+			"vy": randf_range(-16, -6), "r": randf_range(1.6, 3.6), "phase": randf() * TAU
+		})
 
 func add_trauma(amount: float) -> void:
 	var mult := 0.25 if AudioMgr.reduce_shake else 1.0
 	trauma = clampf(trauma + amount * mult, 0.0, 1.0)
+
+func focus_camera(pos: Vector2, zoom: float = 1.14, hold: float = 0.36) -> void:
+	if AudioMgr.reduce_shake:
+		return
+	cam_target_zoom = clampf(zoom, 1.0, 1.18)
+	cam_target_focus = Vector2(640, 360).lerp(Vector2(clampf(pos.x, 220, 1060), clampf(pos.y, 160, 560)), 0.42)
+	cam_hold_timer = maxf(cam_hold_timer, hold)
 
 func _process(delta: float) -> void:
 	if trauma > 0.0:
@@ -52,12 +73,24 @@ func _process(delta: float) -> void:
 		_shake_t += delta * 34.0
 	if flash_alpha > 0.0:
 		flash_alpha = maxf(0.0, flash_alpha - 2.2 * delta)
+	if cam_hold_timer > 0.0:
+		cam_hold_timer = maxf(0.0, cam_hold_timer - delta)
+	else:
+		cam_target_zoom = 1.0
+		cam_target_focus = Vector2(640, 360)
+	cam_zoom = lerpf(cam_zoom, cam_target_zoom, minf(1.0, delta * 9.0))
+	cam_focus = cam_focus.lerp(cam_target_focus, minf(1.0, delta * 9.0))
 	move_order_timer = maxf(0.0, move_order_timer - delta)
 	for lf in _leaves:
 		lf.pos.x += lf.vx * delta
 		lf.pos.y += lf.vy * delta
 		if lf.pos.x < -10 or lf.pos.y > 660:
 			lf.pos = Vector2(randf_range(900, 1300), randf_range(40, 320))
+	for sm in spirit_motes:
+		sm.pos.y += float(sm.vy) * delta
+		if sm.pos.y < 60.0:
+			sm.pos.y = 650.0
+			sm.pos.x = randf_range(20, 1260)
 
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
@@ -74,7 +107,8 @@ func _draw() -> void:
 		var s := trauma * trauma
 		shake_off = Vector2(14.0 * s * sin(_shake_t * 1.7), 10.0 * s * sin(_shake_t * 2.3))
 		shake_rot = 0.012 * s * sin(_shake_t * 1.1)
-	draw_set_transform(shake_off, shake_rot, Vector2.ONE)
+	var cam_xform := Transform2D(shake_rot, Vector2(640, 360) + shake_off).scaled_local(Vector2(cam_zoom, cam_zoom)).translated_local(-cam_focus)
+	draw_set_transform_matrix(cam_xform)
 
 	if _arena_tex != null:
 		draw_texture_rect(_arena_tex, Rect2(0, 0, 1280, 720), false)
@@ -168,9 +202,10 @@ func _draw() -> void:
 		var sq: Vector2 = u.get("squash", Vector2.ONE)
 		var tilt: float = float(u.get("tilt", 0.0))
 		var tex := PixelArtGen.get_cultivator_texture("leader" if is_leader else u.unit_id)
-		draw_set_transform(Vector2(pos.x, draw_y) + shake_off, tilt + shake_rot, Vector2(float(u.facing) * sq.x, sq.y))
+		var u_xform := cam_xform * Transform2D(tilt, Vector2(pos.x, draw_y)).scaled_local(Vector2(float(u.facing) * sq.x, sq.y))
+		draw_set_transform_matrix(u_xform)
 		draw_texture_rect(tex, Rect2(-sz * 0.5, -sz * 0.5, sz, sz), false)
-		draw_set_transform(shake_off, shake_rot, Vector2.ONE)
+		draw_set_transform_matrix(cam_xform)
 
 		if float(u.hit_flash) > 0.0:
 			draw_circle(Vector2(pos.x, draw_y), sz * 0.40, Color(1, 1, 1, 0.72 * (float(u.hit_flash) / 0.12)))
@@ -276,7 +311,41 @@ func _draw() -> void:
 			draw_string(font, ft.pos + off, ft.text, HORIZONTAL_ALIGNMENT_CENTER, -1, fsz, oc)
 		draw_string(font, ft.pos, ft.text, HORIZONTAL_ALIGNMENT_CENTER, -1, fsz, c)
 
+	# 十字星芒炫光爆发
+	for fl in flares:
+		var p := clampf(float(fl.age) / float(fl.life), 0.0, 1.0)
+		var fade := 1.0 - p
+		var fcol: Color = fl.get("color", InkTheme.GOLD_BRIGHT)
+		var rad := float(fl.get("radius", 64.0)) * (0.55 + p * 0.65)
+		draw_circle(fl.pos, rad * 0.42, Color(fcol, 0.22 * fade))
+		draw_circle(fl.pos, rad * 0.16, Color(1.0, 0.98, 0.90, 0.85 * fade))
+		draw_line(fl.pos - Vector2(rad, 0), fl.pos + Vector2(rad, 0), Color(fcol, 0.90 * fade), 3.0 * fade)
+		draw_line(fl.pos - Vector2(0, rad), fl.pos + Vector2(0, rad), Color(fcol, 0.90 * fade), 3.0 * fade)
+		var dr := rad * 0.52
+		draw_line(fl.pos - Vector2(dr, dr), fl.pos + Vector2(dr, dr), Color(1.0, 0.95, 0.82, 0.65 * fade), 1.8 * fade)
+		draw_line(fl.pos - Vector2(dr, -dr), fl.pos + Vector2(dr, -dr), Color(1.0, 0.95, 0.82, 0.65 * fade), 1.8 * fade)
+
+	# 双层水墨震荡波
+	for sw in shockwaves:
+		var p := clampf(float(sw.age) / float(sw.life), 0.0, 1.0)
+		var fade := 1.0 - p
+		var scol: Color = sw.get("color", InkTheme.GOLD_BRIGHT)
+		var max_r := float(sw.get("radius", 140.0))
+		draw_arc(sw.pos, max_r * p, 0, TAU, 32, Color(scol, 0.85 * fade), 3.5 * fade)
+		draw_arc(sw.pos, max_r * p * 0.72, 0, TAU, 24, Color(0.10, 0.14, 0.16, 0.65 * fade), 2.2 * fade)
+
+	# 飘浮灵气浮尘
+	var mote_col := Color(0.75, 0.92, 0.86, 0.35)
+	if tower_mod == "blood_mist":
+		mote_col = Color(0.92, 0.44, 0.40, 0.36)
+	elif tower_mod == "thunder_domain":
+		mote_col = Color(0.78, 0.62, 0.96, 0.36)
+	elif tower_mod == "sword_echo":
+		mote_col = Color(0.94, 0.82, 0.50, 0.36)
+	for sm in spirit_motes:
+		var a := 0.25 + 0.18 * sin(elapsed * 2.5 + float(sm.phase))
+		draw_circle(sm.pos, float(sm.r), Color(mote_col.r, mote_col.g, mote_col.b, a))
+
+	draw_set_transform_matrix(Transform2D.IDENTITY)
 	if flash_alpha > 0.005:
 		draw_rect(Rect2(0, 0, 1280, 720), Color(flash_color, flash_alpha))
-
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
