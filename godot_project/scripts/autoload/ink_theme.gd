@@ -107,6 +107,9 @@ func apply_button_variant(btn: Button, variant: String = "default") -> void:
 			btn.add_theme_stylebox_override("normal", _make_9slice("ui_btn_gold", 12.0, 12.0, 6.0))
 			btn.add_theme_stylebox_override("hover", _make_9slice("ui_btn_hover", 12.0, 12.0, 6.0))
 			btn.add_theme_stylebox_override("pressed", _make_9slice("ui_btn_normal", 12.0, 12.0, 6.0))
+			btn.add_theme_color_override("font_color", Color("#fff9ea"))
+			btn.add_theme_color_override("font_outline_color", Color("#14181c"))
+			btn.add_theme_constant_override("outline_size", 3)
 		"parchment":
 			btn.add_theme_stylebox_override("normal", _make_9slice("ui_btn_paper", 12.0, 10.0, 6.0))
 			btn.add_theme_stylebox_override("hover", _make_9slice("ui_btn_gold", 12.0, 10.0, 6.0))
@@ -146,7 +149,7 @@ func _build_theme() -> Theme:
 	t.set_color("font_color", "Button", PAPER)
 	t.set_color("font_hover_color", "Button", Color("#fff8eb"))
 	t.set_color("font_pressed_color", "Button", GOLD_BRIGHT)
-	t.set_color("font_disabled_color", "Button", Color(0.55, 0.52, 0.48, 0.65))
+	t.set_color("font_disabled_color", "Button", Color(0.76, 0.73, 0.68, 0.88))
 
 	t.set_stylebox("normal", "Button", _make_9slice("ui_btn_normal", 12.0, 10.0, 6.0))
 	t.set_stylebox("hover", "Button", _make_9slice("ui_btn_hover", 12.0, 10.0, 6.0))

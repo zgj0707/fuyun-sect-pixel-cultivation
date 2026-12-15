@@ -23,6 +23,8 @@ var cam_target_zoom: float = 1.0
 var cam_focus: Vector2 = Vector2(640, 360)
 var cam_target_focus: Vector2 = Vector2(640, 360)
 var cam_hold_timer: float = 0.0
+var array_switch_timer: float = 0.0
+var array_switch_name: String = ""
 
 var phase: String = "deploy"
 var active_array: String = "xuangui"
@@ -80,6 +82,7 @@ func _process(delta: float) -> void:
 		cam_target_focus = Vector2(640, 360)
 	cam_zoom = lerpf(cam_zoom, cam_target_zoom, minf(1.0, delta * 9.0))
 	cam_focus = cam_focus.lerp(cam_target_focus, minf(1.0, delta * 9.0))
+	array_switch_timer = maxf(0.0, array_switch_timer - delta)
 	move_order_timer = maxf(0.0, move_order_timer - delta)
 	for lf in _leaves:
 		lf.pos.x += lf.vx * delta
@@ -129,11 +132,26 @@ func _draw() -> void:
 	for lf in _leaves:
 		draw_rect(Rect2(lf.pos.x, lf.pos.y, 4, 2), Color("#36594b", 0.65))
 
-	# 我方古阵地面水墨阵纹光环
+	# 我方古阵地面实体像素阵法法印 + 变阵收缩展开演出
 	var array_center := Vector2(390, 340)
-	var array_col := Color("#76d4b3", 0.48) if active_array == "xuangui" else (Color("#e0bc75", 0.48) if active_array in ["qinglian", "bagua"] else Color("#c9574b", 0.48))
-	draw_arc(array_center, 138.0, elapsed * 0.25, elapsed * 0.25 + TAU, 8 if active_array == "bagua" else 24, array_col, 2.4)
-	draw_arc(array_center, 96.0, -elapsed * 0.35, -elapsed * 0.35 + TAU, 6 if active_array == "xuangui" else 18, Color(array_col, 0.34), 1.8)
+	var array_col := Color(0.65, 0.96, 0.85, 0.62) if active_array == "xuangui" else (Color(0.98, 0.86, 0.56, 0.64) if active_array in ["qinglian", "bagua"] else Color(0.95, 0.52, 0.45, 0.64))
+	var sigil_tex := PixelArtGen.get_vfx_texture("array_sigil")
+	var sw_scale := 1.0
+	if array_switch_timer > 0.0:
+		var sp := 1.0 - clampf(array_switch_timer / 0.65, 0.0, 1.0)
+		sw_scale = 0.62 + 0.58 * sin(PI * sp)
+		array_col.a = 0.88
+	if sigil_tex != null:
+		var sig_sz := 270.0 * sw_scale
+		draw_set_transform_matrix(cam_xform * Transform2D(elapsed * 0.22, array_center))
+		draw_texture_rect(sigil_tex, Rect2(-sig_sz * 0.5, -sig_sz * 0.5, sig_sz, sig_sz), false, array_col)
+		draw_set_transform_matrix(cam_xform)
+	else:
+		draw_arc(array_center, 138.0 * sw_scale, elapsed * 0.25, elapsed * 0.25 + TAU, 24, array_col, 2.4)
+	if array_switch_timer > 0.0 and array_switch_name != "":
+		var bf := ThemeDB.fallback_font
+		var ba := clampf(array_switch_timer / 0.65, 0.0, 1.0)
+		draw_string(bf, array_center + Vector2(-70, -146), "变阵 " + array_switch_name, HORIZONTAL_ALIGNMENT_CENTER, 140, 20, Color(InkTheme.GOLD_BRIGHT, ba))
 
 	# 战前部署中线虚线
 	if phase == "deploy":
@@ -195,8 +213,15 @@ func _draw() -> void:
 		elif u.team == "enemy":
 			draw_arc(Vector2(pos.x, pos.y + sz * 0.34), 23 if is_boss else 16, 0, TAU, 16, Color(InkTheme.CINNABAR, 0.88), 2.0)
 
-		if u.team == "ally" and (shield_aura_time > 0.0 or u.order == "guard"):
-			draw_arc(Vector2(pos.x, draw_y), sz * 0.56, 0, TAU, 20, Color("#76d4b3", 0.72), 2.2)
+		if u.team == "ally" and (shield_aura_time > 0.0 or u.order == "guard" or u.stance == "hold" or float(u.get("shield_hp", 0.0)) > 0.0):
+			var sh_tex := PixelArtGen.get_vfx_texture("shield_ward")
+			var sh_hit := float(u.get("shield_hit_flash", 0.0))
+			var sh_col := Color(1.0, 0.96, 0.80, 0.95) if sh_hit > 0.0 else Color(0.86, 0.98, 0.94, 0.84)
+			var sh_sz := (26.0 if sh_hit <= 0.0 else 32.0) * (0.94 + 0.06 * sin(elapsed * 5.0))
+			if sh_tex != null:
+				draw_texture_rect(sh_tex, Rect2(pos.x + float(u.facing) * 14.0 - sh_sz * 0.5, draw_y - sh_sz * 0.5, sh_sz, sh_sz), false, sh_col)
+			else:
+				draw_arc(Vector2(pos.x, draw_y), sz * 0.56, 0, TAU, 20, Color("#76d4b3", 0.72), 2.2)
 
 		# 局部变换居中翻转 + 挤压拉伸（彻底修复敌方贴图偏移）
 		var sq: Vector2 = u.get("squash", Vector2.ONE)
@@ -228,34 +253,60 @@ func _draw() -> void:
 				var sh_ratio := clampf(sh_hp / max_hp, 0.0, 1.0)
 				draw_rect(Rect2(bx, by - 3.0, bw * sh_ratio, 2.5), Color("#9ce8ff"))
 
-	# 近战水墨斩击弧光
+	# 近战月牙剑气贴图
+	var slash_tex := PixelArtGen.get_vfx_texture("slash_arc")
 	for sl in slashes:
 		var p := clampf(float(sl.age) / float(sl.life), 0.0, 1.0)
-		var a_start: float = float(sl.angle) - 0.85
-		var a_end: float = float(sl.angle) + 0.85
 		var c: Color = sl.color
-		c.a = (1.0 - p) * 0.92
-		draw_arc(sl.pos, float(sl.radius) * (0.85 + 0.25 * p), a_start, a_end, 12, c, 4.0 * (1.0 - p * 0.5))
-		draw_arc(sl.pos, float(sl.radius) * 0.72, a_start + 0.2, a_end - 0.2, 10, Color(0.12, 0.14, 0.16, 0.5 * (1.0 - p)), 2.5)
+		c.a = (1.0 - p) * 0.94
+		if slash_tex != null:
+			var s_sz := float(sl.radius) * (1.7 + 0.45 * p)
+			draw_set_transform_matrix(cam_xform * Transform2D(float(sl.angle), sl.pos))
+			draw_texture_rect(slash_tex, Rect2(-s_sz * 0.5, -s_sz * 0.5, s_sz, s_sz), false, c)
+			draw_set_transform_matrix(cam_xform)
+		else:
+			var a_start: float = float(sl.angle) - 0.85
+			var a_end: float = float(sl.angle) + 0.85
+			draw_arc(sl.pos, float(sl.radius) * (0.85 + 0.25 * p), a_start, a_end, 12, c, 4.0 * (1.0 - p * 0.5))
 
-	# 飞剑/符箓弹道
+	# 飞剑 / 火符实体像素弹道
+	var sword_tex := PixelArtGen.get_vfx_texture("flying_sword")
+	var tal_tex := PixelArtGen.get_vfx_texture("fire_talisman")
 	for pr in projectiles:
 		var p := clampf(float(pr.age) / float(pr.life), 0.0, 1.0)
 		var cur: Vector2 = pr.start.lerp(pr.target, p)
 		var dir: Vector2 = (pr.target - pr.start).normalized()
-		var tail := cur - dir * 20.0
-		var col: Color = Color("#e87b4a") if pr.kind == "talisman" else (Color("#d95b4e") if pr.team == "enemy" else Color("#9cdcf2"))
-		draw_line(tail, cur, Color(col, 0.58), 2.6)
-		draw_line(cur - dir * 8.0, cur + dir * 5.0, col, 3.4)
+		var ang := dir.angle()
+		var ptex := tal_tex if pr.kind == "talisman" else sword_tex
+		var pcol := Color(1.0, 0.92, 0.80, 0.95) if pr.team == "ally" else Color(1.0, 0.58, 0.52, 0.95)
+		draw_line(cur - dir * 18.0, cur, Color(pcol, 0.40), 2.2)
+		if ptex != null:
+			draw_set_transform_matrix(cam_xform * Transform2D(ang, cur))
+			draw_texture_rect(ptex, Rect2(-15, -15, 30, 30), false, pcol)
+			draw_set_transform_matrix(cam_xform)
+		else:
+			draw_line(cur - dir * 8.0, cur + dir * 5.0, pcol, 3.4)
 
-	# 落剑/天雷特效
+	# 落剑 / 天雷实体像素特效
+	var bolt_tex := PixelArtGen.get_vfx_texture("thunder_bolt")
 	for sw in sky_swords:
 		var p := clampf(float(sw.age) / float(sw.life), 0.0, 1.0)
-		var y_cur := lerpf(float(sw.pos.y) - 260.0, float(sw.pos.y), minf(1.0, p * 1.4))
 		var c: Color = sw.color
-		draw_line(Vector2(sw.pos.x, y_cur - 30.0), Vector2(sw.pos.x, y_cur), c, 3.5)
-		if p > 0.68:
-			draw_arc(sw.pos, (p - 0.68) * 95.0, 0, TAU, 16, Color(c, 1.0 - p), 2.2)
+		if str(sw.get("kind", "sword")) == "thunder" and bolt_tex != null:
+			var fade := 1.0 - p
+			draw_texture_rect(bolt_tex, Rect2(sw.pos.x - 32.0, sw.pos.y - 148.0, 64.0, 152.0), false, Color(c, fade))
+			if p > 0.35:
+				draw_arc(sw.pos, (p - 0.35) * 65.0, 0, TAU, 16, Color(c, fade * 0.7), 2.0)
+		else:
+			var y_cur := lerpf(float(sw.pos.y) - 240.0, float(sw.pos.y), minf(1.0, p * 1.45))
+			if sword_tex != null:
+				draw_set_transform_matrix(cam_xform * Transform2D(PI * 0.5, Vector2(sw.pos.x, y_cur)))
+				draw_texture_rect(sword_tex, Rect2(-18, -18, 36, 36), false, Color(c, 1.0 - p * 0.35))
+				draw_set_transform_matrix(cam_xform)
+			else:
+				draw_line(Vector2(sw.pos.x, y_cur - 30.0), Vector2(sw.pos.x, y_cur), c, 3.5)
+			if p > 0.68:
+				draw_arc(sw.pos, (p - 0.68) * 90.0, 0, TAU, 16, Color(c, 1.0 - p), 2.2)
 
 	# 墨点/金芒/火星粒子
 	for pt in particles:
@@ -265,38 +316,43 @@ func _draw() -> void:
 		var sz: float = float(pt.size) * (1.0 - p * 0.4)
 		draw_rect(Rect2(float(pt.pos.x) - sz * 0.5, float(pt.pos.y) - sz * 0.5, sz, sz), c)
 
-	# 法旨阵法全屏/区域光效
+	# 法旨 / 红颜仙莲 / 掌门剑气实体贴图特效
+	var lotus_tex := PixelArtGen.get_vfx_texture("lotus_burst")
 	for ef in edict_fx:
 		var p := clampf(float(ef.age) / float(ef.life), 0.0, 1.0)
 		var fade := 1.0 - p
 		if ef.kind == "turtle":
-			var r := 120.0 + p * 60.0
-			draw_arc(ef.pos, r, 0, TAU, 6, Color("#76d4b3", 0.72 * fade), 3.0)
-			draw_arc(ef.pos, r * 0.72, p * 1.5, p * 1.5 + TAU, 6, Color("#c89e54", 0.6 * fade), 2.0)
+			var sh_t := PixelArtGen.get_vfx_texture("shield_ward")
+			if sh_t != null:
+				var rs := 110.0 + p * 70.0
+				draw_texture_rect(sh_t, Rect2(ef.pos.x - rs * 0.5, ef.pos.y - rs * 0.5, rs, rs), false, Color(0.75, 0.96, 0.88, 0.65 * fade))
 		elif ef.kind == "five":
-			draw_arc(ef.pos, 118.0, p * 3.0, p * 3.0 + TAU * 0.85, 24, Color("#e8c55a", 0.8 * fade), 3.2)
-			draw_arc(ef.pos, 82.0, -p * 4.0, -p * 4.0 + TAU * 0.85, 20, Color("#e85d46", 0.7 * fade), 2.4)
+			if lotus_tex != null:
+				var ls := 160.0 + p * 80.0
+				draw_set_transform_matrix(cam_xform * Transform2D(p * 1.8, ef.pos))
+				draw_texture_rect(lotus_tex, Rect2(-ls * 0.5, -ls * 0.5, ls, ls), false, Color(1.0, 0.78, 0.42, 0.82 * fade))
+				draw_set_transform_matrix(cam_xform)
 		elif ef.kind == "rain":
-			draw_rect(Rect2(0, 0, 1280, 720), Color(0.06, 0.09, 0.12, 0.18 * fade))
+			draw_rect(Rect2(0, 0, 1280, 720), Color(0.06, 0.09, 0.12, 0.14 * fade))
 		elif ef.kind == "beauty_aura":
 			var bcol: Color = ef.get("color", Color("#9cdcf2"))
-			draw_rect(Rect2(0, 0, 1280, 720), Color(bcol, 0.14 * fade))
-			draw_arc(ef.pos, 70.0 + p * 280.0, p * 2.0, p * 2.0 + TAU, 24, Color(bcol, 0.85 * fade), 4.0)
-			draw_arc(ef.pos, 40.0 + p * 180.0, -p * 3.0, -p * 3.0 + TAU, 8, Color(InkTheme.GOLD_BRIGHT, 0.82 * fade), 2.8)
-			for i in range(8):
-				var ang := float(i) * (TAU / 8.0) + p * 1.4
-				draw_line(ef.pos + Vector2(cos(ang), sin(ang)) * 32.0, ef.pos + Vector2(cos(ang), sin(ang)) * (110.0 + p * 190.0), Color(bcol, 0.75 * fade), 2.5)
+			draw_rect(Rect2(0, 0, 1280, 720), Color(bcol, 0.10 * fade))
+			if lotus_tex != null:
+				var bsz := 180.0 + p * 140.0
+				draw_set_transform_matrix(cam_xform * Transform2D(p * 2.2, ef.pos))
+				draw_texture_rect(lotus_tex, Rect2(-bsz * 0.5, -bsz * 0.5, bsz, bsz), false, Color(bcol, 0.90 * fade))
+				draw_set_transform_matrix(cam_xform)
 		elif ef.kind == "leader_slash":
 			var st: Vector2 = ef.get("start", ef.pos - Vector2(120, 0))
 			var en: Vector2 = ef.pos
-			var dir: Vector2 = (en - st).normalized()
-			var perp := Vector2(-dir.y, dir.x)
-			draw_circle(st, 22.0 * fade, Color("#fff3b8", 0.85 * fade))
-			draw_line(st, en, Color("#fff9dc", 0.96 * fade), 16.0 * fade)
-			draw_line(st + perp * 12.0, en + perp * 12.0, Color("#e0bc75", 0.80 * fade), 5.0 * fade)
-			draw_line(st - perp * 12.0, en - perp * 12.0, Color("#76d4b3", 0.80 * fade), 5.0 * fade)
-			draw_arc(en, 35.0 + p * 95.0, 0, TAU, 24, Color("#ffe885", 0.92 * fade), 4.0)
-			draw_arc(en, 20.0 + p * 60.0, 0, TAU, 18, Color("#1b2228", 0.75 * fade), 2.5)
+			var ang := (en - st).angle()
+			if slash_tex != null:
+				var lsz := 145.0 + p * 90.0
+				draw_set_transform_matrix(cam_xform * Transform2D(ang, st.lerp(en, 0.65)))
+				draw_texture_rect(slash_tex, Rect2(-lsz * 0.5, -lsz * 0.5, lsz, lsz), false, Color(1.0, 0.95, 0.76, 0.94 * fade))
+				draw_set_transform_matrix(cam_xform)
+			else:
+				draw_line(st, en, Color("#fff9dc", 0.92 * fade), 10.0 * fade)
 
 	# 抛物线弹性飘字（高对比亮色 + 浓墨粗描边）
 	for ft in floating_texts:
@@ -311,28 +367,24 @@ func _draw() -> void:
 			draw_string(font, ft.pos + off, ft.text, HORIZONTAL_ALIGNMENT_CENTER, -1, fsz, oc)
 		draw_string(font, ft.pos, ft.text, HORIZONTAL_ALIGNMENT_CENTER, -1, fsz, c)
 
-	# 十字星芒炫光爆发
+	# 受击仙莲光点（替代生硬几何十字架）
 	for fl in flares:
 		var p := clampf(float(fl.age) / float(fl.life), 0.0, 1.0)
 		var fade := 1.0 - p
 		var fcol: Color = fl.get("color", InkTheme.GOLD_BRIGHT)
-		var rad := float(fl.get("radius", 64.0)) * (0.55 + p * 0.65)
-		draw_circle(fl.pos, rad * 0.42, Color(fcol, 0.22 * fade))
-		draw_circle(fl.pos, rad * 0.16, Color(1.0, 0.98, 0.90, 0.85 * fade))
-		draw_line(fl.pos - Vector2(rad, 0), fl.pos + Vector2(rad, 0), Color(fcol, 0.90 * fade), 3.0 * fade)
-		draw_line(fl.pos - Vector2(0, rad), fl.pos + Vector2(0, rad), Color(fcol, 0.90 * fade), 3.0 * fade)
-		var dr := rad * 0.52
-		draw_line(fl.pos - Vector2(dr, dr), fl.pos + Vector2(dr, dr), Color(1.0, 0.95, 0.82, 0.65 * fade), 1.8 * fade)
-		draw_line(fl.pos - Vector2(dr, -dr), fl.pos + Vector2(dr, -dr), Color(1.0, 0.95, 0.82, 0.65 * fade), 1.8 * fade)
+		var rad := float(fl.get("radius", 56.0)) * (0.65 + p * 0.55)
+		if lotus_tex != null:
+			draw_set_transform_matrix(cam_xform * Transform2D(p * 1.4, fl.pos))
+			draw_texture_rect(lotus_tex, Rect2(-rad, -rad, rad * 2.0, rad * 2.0), false, Color(fcol, 0.75 * fade))
+			draw_set_transform_matrix(cam_xform)
 
-	# 双层水墨震荡波
+	# 水墨涟漪余波
 	for sw in shockwaves:
 		var p := clampf(float(sw.age) / float(sw.life), 0.0, 1.0)
 		var fade := 1.0 - p
 		var scol: Color = sw.get("color", InkTheme.GOLD_BRIGHT)
-		var max_r := float(sw.get("radius", 140.0))
-		draw_arc(sw.pos, max_r * p, 0, TAU, 32, Color(scol, 0.85 * fade), 3.5 * fade)
-		draw_arc(sw.pos, max_r * p * 0.72, 0, TAU, 24, Color(0.10, 0.14, 0.16, 0.65 * fade), 2.2 * fade)
+		var max_r := float(sw.get("radius", 120.0))
+		draw_arc(sw.pos, max_r * p, 0, TAU, 28, Color(scol, 0.52 * fade), 2.2 * fade)
 
 	# 飘浮灵气浮尘
 	var mote_col := Color(0.75, 0.92, 0.86, 0.35)

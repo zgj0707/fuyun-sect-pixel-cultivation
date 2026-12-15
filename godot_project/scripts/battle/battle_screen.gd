@@ -35,6 +35,8 @@ var _edict_toggle_btn: Button
 var _leader_skill_btn: Button
 var _beauty_skill_btn: Button
 var _stance_box: VBoxContainer
+var _combat_array_box: VBoxContainer
+var _combat_arr_btns: Dictionary = {}
 var _edict_btns: Dictionary = {}
 
 var _selected_squad_id: String = "all"
@@ -410,6 +412,22 @@ func _build_hud() -> void:
 	_beauty_skill_btn.pressed.connect(_cast_beauty_skill)
 	add_child(_beauty_skill_btn)
 
+	# 战中快捷一键变阵面板（左上日志框下方）
+	_combat_array_box = VBoxContainer.new()
+	_combat_array_box.position = Vector2(14, 126)
+	_combat_array_box.add_theme_constant_override("separation", 4)
+	add_child(_combat_array_box)
+	for aid in ["xuangui", "qinglian", "bagua", "wuxing", "pojun"]:
+		var adef: Dictionary = GameState.ARRAY_DEFS[aid]
+		var ab := Button.new()
+		ab.text = str(adef.short)
+		ab.custom_minimum_size = Vector2(96, 32)
+		ab.add_theme_font_size_override("font_size", 12)
+		InkTheme.bind_button_juice(ab)
+		ab.pressed.connect(_apply_formation.bind(aid))
+		_combat_arr_btns[aid] = ab
+		_combat_array_box.add_child(ab)
+
 	_bottom_orders = HBoxContainer.new()
 	_bottom_orders.position = Vector2(410, 586)
 	_bottom_orders.add_theme_constant_override("separation", 8)
@@ -542,6 +560,7 @@ func _set_phase(p: String) -> void:
 	_leader_skill_btn.visible = (p == "combat")
 	_beauty_skill_btn.visible = (p == "combat")
 	_stance_box.visible = (p == "combat")
+	_combat_array_box.visible = (p == "combat")
 	var aname := str(GameState.ARRAY_DEFS.get(_active_array, {}).get("name", "古阵"))
 	var mod_id := str(_enemy_group.get("tower_mod", ""))
 	var mod_txt := ""
@@ -601,9 +620,19 @@ func _apply_formation(aid: String) -> void:
 		var adef: Dictionary = GameState.ARRAY_DEFS[k]
 		InkTheme.apply_button_variant(fb, "gold" if k == aid else "default")
 		fb.text = ("▶ " + adef.name) if k == aid else adef.name
+	for k in _combat_arr_btns:
+		var cb: Button = _combat_arr_btns[k]
+		InkTheme.apply_button_variant(cb, "gold" if k == aid else "default")
 	var cur_def: Dictionary = GameState.ARRAY_DEFS[aid]
+	_canvas.array_switch_timer = 0.65
+	_canvas.array_switch_name = str(cur_def.short)
+	if _phase == "combat":
+		AudioMgr.play_sfx("edict_turtle", -7.0, 0.05)
+		_push_log("变阵【%s】！" % cur_def.name)
 	if _array_desc_lbl != null:
 		_array_desc_lbl.text = "【%s】\n%s" % [cur_def.name, cur_def.desc]
+	if _phase == "combat":
+		return
 
 	var n := 0
 	for u in _canvas.units:
@@ -672,7 +701,7 @@ func _cast_edict(eid: String) -> void:
 		var center: Vector2 = enemies[0].pos
 		var dmg := 74.0 * (1.0 + float(GameState.spell_levels.get("five_elements", 0)) * 0.20) * spell_mult
 		for c in [Color("#e8c55a"), Color("#6ac98e"), Color("#6cbde8"), Color("#e85d46")]:
-			_canvas.sky_swords.append({"pos": center + Vector2(randf_range(-40, 40), randf_range(-30, 30)), "age": 0.0, "life": 0.5, "color": c})
+			_canvas.sky_swords.append({"pos": center + Vector2(randf_range(-40, 40), randf_range(-30, 30)), "age": 0.0, "life": 0.48, "color": c, "kind": "thunder"})
 		for e in enemies:
 			if e.pos.distance_to(center) < 130.0:
 				_apply_damage(e, dmg, null, true)
@@ -812,7 +841,7 @@ func _process(delta: float) -> void:
 					var ens := _get_alive_team("enemy")
 					if not ens.is_empty():
 						var tgt := ens[randi() % ens.size()]
-						_canvas.sky_swords.append({"pos": tgt.pos, "age": 0.0, "life": 0.42, "color": Color("#c998ff")})
+						_canvas.sky_swords.append({"pos": tgt.pos, "age": 0.0, "life": 0.45, "color": Color("#c998ff"), "kind": "thunder"})
 						_apply_damage(tgt, 68.0, null, true)
 						_push_log("天雷劫域劈落劫雷！")
 			_step_combat(dt)
@@ -884,6 +913,7 @@ func _step_combat(dt: float) -> void:
 		u.cooldown = maxf(0.0, float(u.cooldown) - dt)
 		u.attack_anim = maxf(0.0, float(u.attack_anim) - dt)
 		u.hit_flash = maxf(0.0, float(u.hit_flash) - dt)
+		u["shield_hit_flash"] = maxf(0.0, float(u.get("shield_hit_flash", 0.0)) - dt)
 		u.slow_timer = maxf(0.0, float(u.get("slow_timer", 0.0)) - dt)
 		u.stun_timer = maxf(0.0, float(u.get("stun_timer", 0.0)) - dt)
 		u.knock = u.knock.lerp(Vector2.ZERO, minf(1.0, dt * 14.0))
@@ -1148,6 +1178,9 @@ func _apply_damage(target: Dictionary, raw_dmg: float, source: Variant, is_crit:
 		var absorbed := minf(sh, rem_dmg)
 		target["shield_hp"] = sh - absorbed
 		rem_dmg -= absorbed
+		target["shield_hit_flash"] = 0.22
+	elif target.team == "ally" and (target.stance == "hold" or _canvas.shield_aura_time > 0.0):
+		target["shield_hit_flash"] = 0.18
 	target.hp -= int(rem_dmg)
 	if target.team == "ally" and source != null and source.alive:
 		var th_v := float(GameState.get_tower_bonuses().get("thorns", 0.0))

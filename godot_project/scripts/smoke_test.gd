@@ -143,5 +143,11 @@ func _init() -> void:
 	assert(battle._canvas.cam_target_zoom > 1.1, "Camera zoom target not set")
 	assert(battle._canvas.flares.size() > 0 and battle._canvas.shockwaves.size() > 0, "Flares or shockwaves missing")
 
+	var pgen: Node = root.get_node("PixelArtGen")
+	for vk in ["flying_sword", "fire_talisman", "shield_ward", "array_sigil", "thunder_bolt", "slash_arc", "lotus_burst"]:
+		assert(pgen.get_vfx_texture(vk) != null, "Missing VFX texture: " + vk)
+	battle._apply_formation("qinglian")
+	assert(battle._canvas.array_switch_timer > 0.0, "Formation switch animation not triggered")
+
 	print("SMOKE_DEEP_PASS")
 	quit()

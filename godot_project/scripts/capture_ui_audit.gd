@@ -119,10 +119,13 @@ func _init() -> void:
 		await process_frame
 	await _snap("15_tower_battle.png")
 
-	# 12. v1.3.0 掌门绝技运镜特写 + 星芒炫光 + 水墨震荡波实机帧
+	# 12. v1.4.0 实画飞剑/防御/变阵/月牙剑气/天雷/仙莲综合实机帧
+	tbattle._apply_formation("bagua")
+	tbattle._set_stance("hold")
 	tbattle._cast_leader_skill()
 	tbattle._cast_edict("five")
-	await create_timer(0.12).timeout
+	tbattle._cast_edict("rain")
+	await create_timer(0.10).timeout
 	for _k in range(2):
 		await process_frame
 	var img_cin: Image = root.get_texture().get_image()

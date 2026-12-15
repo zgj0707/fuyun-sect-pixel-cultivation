@@ -47,18 +47,18 @@ func _ready() -> void:
 	dim.color = Color(0.03, 0.04, 0.06, 0.48)
 	add_child(dim)
 
-	# 左右对称人物半身立绘
+	# 左右对称人物半身立绘（放大并下沉，由底部对话框自然压住底边）
 	_left_port = TextureRect.new()
-	_left_port.position = Vector2(90, 175)
-	_left_port.size = Vector2(280, 280)
+	_left_port.position = Vector2(82, 184)
+	_left_port.size = Vector2(320, 320)
 	_left_port.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	var lp_key := "portrait_female" if (str(_story.get("left_portrait", "portrait_male")) == "portrait_male" and GameState.player_gender == "female") else str(_story.get("left_portrait", "portrait_male"))
 	_left_port.texture = PixelArtGen.get_portrait_texture(lp_key)
 	add_child(_left_port)
 
 	_right_port = TextureRect.new()
-	_right_port.position = Vector2(910, 175)
-	_right_port.size = Vector2(280, 280)
+	_right_port.position = Vector2(878, 184)
+	_right_port.size = Vector2(320, 320)
 	_right_port.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_right_port.texture = PixelArtGen.get_portrait_texture(str(_story.get("right_portrait", "portrait_story_elder")))
 	add_child(_right_port)
@@ -72,10 +72,10 @@ func _ready() -> void:
 	skip_btn.pressed.connect(_on_skip)
 	add_child(skip_btn)
 
-	# 底部青墨描金对话卷轴框
+	# 底部青墨描金对话卷轴框（覆盖人物立绘底边）
 	var dlg_panel := PanelContainer.new()
-	dlg_panel.position = Vector2(64, 446)
-	dlg_panel.size = Vector2(1152, 246)
+	dlg_panel.position = Vector2(64, 466)
+	dlg_panel.size = Vector2(1152, 232)
 	InkTheme.apply_ink_panel(dlg_panel, 18.0)
 	add_child(dlg_panel)
 
@@ -88,14 +88,14 @@ func _ready() -> void:
 	v.add_child(hdr)
 
 	_speaker_lbl = Label.new()
-	_speaker_lbl.add_theme_font_size_override("font_size", 20)
+	_speaker_lbl.add_theme_font_size_override("font_size", 26)
 	_speaker_lbl.add_theme_color_override("font_color", InkTheme.GOLD_BRIGHT)
 	hdr.add_child(_speaker_lbl)
 
 	_title_lbl = Label.new()
 	_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_title_lbl.add_theme_font_size_override("font_size", 15)
+	_title_lbl.add_theme_font_size_override("font_size", 17)
 	_title_lbl.add_theme_color_override("font_color", InkTheme.PAPER_DIM)
 	_title_lbl.text = "%s  %s" % [str(_story.get("category", "主线")), str(_story.get("title", ""))]
 	hdr.add_child(_title_lbl)
@@ -103,7 +103,7 @@ func _ready() -> void:
 	_text_lbl = Label.new()
 	_text_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_text_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_text_lbl.add_theme_font_size_override("font_size", 17)
+	_text_lbl.add_theme_font_size_override("font_size", 23)
 	_text_lbl.add_theme_color_override("font_color", InkTheme.PAPER)
 	v.add_child(_text_lbl)
 
@@ -161,14 +161,14 @@ func _show_current_line() -> void:
 	var side := str(line.get("side", "left"))
 	if side == "left":
 		_left_port.modulate = Color.WHITE
-		_left_port.position.y = 165.0
-		_right_port.modulate = Color(0.72, 0.74, 0.76, 0.88)
-		_right_port.position.y = 180.0
+		_left_port.position.y = 172.0
+		_right_port.modulate = Color(0.74, 0.76, 0.78, 0.90)
+		_right_port.position.y = 186.0
 	else:
 		_right_port.modulate = Color.WHITE
-		_right_port.position.y = 165.0
-		_left_port.modulate = Color(0.72, 0.74, 0.76, 0.88)
-		_left_port.position.y = 180.0
+		_right_port.position.y = 172.0
+		_left_port.modulate = Color(0.74, 0.76, 0.78, 0.90)
+		_left_port.position.y = 186.0
 
 func _on_line_text_complete() -> void:
 	var lines: Array = _story.get("lines", [])
@@ -212,7 +212,8 @@ func _show_choices() -> void:
 	for ch in choices:
 		var b := Button.new()
 		b.text = str(ch.get("label", "继续"))
-		b.custom_minimum_size = Vector2(0, 40)
+		b.custom_minimum_size = Vector2(0, 42)
+		b.add_theme_font_size_override("font_size", 18)
 		InkTheme.apply_button_variant(b, "gold")
 		InkTheme.bind_button_juice(b)
 		b.pressed.connect(func():

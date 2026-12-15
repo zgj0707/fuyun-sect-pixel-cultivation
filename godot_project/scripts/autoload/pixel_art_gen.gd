@@ -59,3 +59,7 @@ func get_icon_texture(icon_key: String) -> ImageTexture:
 	if tex != null:
 		return tex
 	return _load_pixel_png("icon_sword")
+
+func get_vfx_texture(vfx_key: String) -> ImageTexture:
+	var fname := vfx_key if vfx_key.begins_with("vfx_") else ("vfx_" + vfx_key)
+	return _load_pixel_png(fname)
