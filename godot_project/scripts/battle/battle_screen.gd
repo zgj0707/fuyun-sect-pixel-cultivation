@@ -32,6 +32,7 @@ var _bottom_orders: HBoxContainer
 var _squad_cards_row: HBoxContainer
 var _edict_panel: PanelContainer
 var _edict_toggle_btn: Button
+var _leader_skill_btn: Button
 var _stance_box: VBoxContainer
 var _edict_btns: Dictionary = {}
 
@@ -42,6 +43,7 @@ var _ally_heart: float = 76.0
 var _enemy_evil: float = 72.0
 var _enemy_routed: bool = false
 var _mana: float = 40.0
+var _leader_skill_cd: float = 0.0
 var _hitstop_timer: float = 0.0
 var _ally_losses_by_uid: Dictionary = {}
 var _enemy_kills: int = 0
@@ -59,6 +61,7 @@ func setup_encounter(enemy_group: Dictionary) -> void:
 
 func _ready() -> void:
 	_ally_heart = float(GameState.dao_heart)
+	_mana = 30.0 + float(GameState.sect_halls.get("spirit_array", 1)) * 10.0
 	_canvas = Control.new()
 	_canvas.set_script(BattleCanvasScript)
 	_canvas.ground_clicked.connect(_on_ground_clicked)
@@ -91,6 +94,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				_cast_edict("turtle")
 			KEY_E:
 				_cast_edict("five")
+			KEY_F:
+				_cast_leader_skill()
 			KEY_R:
 				_cycle_speed()
 			KEY_TAB:
@@ -113,7 +118,8 @@ func _make_unit_dict(id: String, uid: String, u_name: String, team: String, is_l
 		"squash": Vector2.ONE, "tilt": 0.0,
 		"order": "march", "stance": "engage",
 		"move_target": Vector2.ZERO, "move_timer": 0.0,
-		"boss_cd": 4.5, "boss_charging": false, "boss_charge_t": 0.0, "boss_charge_pos": Vector2.ZERO
+		"boss_cd": 4.5, "boss_charging": false, "boss_charge_t": 0.0, "boss_charge_pos": Vector2.ZERO,
+		"elite_used": false, "elite_charging": false
 	}
 
 func _spawn_units() -> void:
@@ -342,18 +348,27 @@ func _build_hud() -> void:
 
 	# 右侧三姿态面板（统一右缘对齐 x=1256，留 24px 安全边距）
 	_stance_box = VBoxContainer.new()
-	_stance_box.position = Vector2(1144, 168)
-	_stance_box.add_theme_constant_override("separation", 8)
+	_stance_box.position = Vector2(1144, 132)
+	_stance_box.add_theme_constant_override("separation", 6)
 	add_child(_stance_box)
 	for st in [["突进", "engage"], ["固守", "hold"], ["游斗", "volley"]]:
 		var stb := Button.new()
 		stb.text = st[0]
-		stb.custom_minimum_size = Vector2(112, 46)
+		stb.custom_minimum_size = Vector2(112, 44)
 		InkTheme.bind_button_juice(stb)
 		stb.pressed.connect(_set_stance.bind(st[1]))
 		_stance_btns[st[1]] = stb
 		_stance_box.add_child(stb)
 	_highlight_stance_btn("engage")
+
+	# 掌门本命绝技独立金框按钮 (F)
+	_leader_skill_btn = Button.new()
+	_leader_skill_btn.position = Vector2(1070, 294)
+	_leader_skill_btn.custom_minimum_size = Vector2(186, 42)
+	InkTheme.apply_button_variant(_leader_skill_btn, "gold")
+	InkTheme.bind_button_juice(_leader_skill_btn)
+	_leader_skill_btn.pressed.connect(_cast_leader_skill)
+	add_child(_leader_skill_btn)
 
 	_bottom_orders = HBoxContainer.new()
 	_bottom_orders.position = Vector2(410, 586)
@@ -484,12 +499,13 @@ func _set_phase(p: String) -> void:
 	_bottom_orders.visible = (p == "combat")
 	_edict_toggle_btn.visible = (p == "combat")
 	_edict_panel.visible = (p == "combat")
+	_leader_skill_btn.visible = (p == "combat")
 	_stance_box.visible = (p == "combat")
 	var aname := str(GameState.ARRAY_DEFS.get(_active_array, {}).get("name", "古阵"))
 	_status_lbl.text = (
 		"战前布阵中 (%s) 拖曳布位，就绪后开启斗法" % aname
 		if p == "deploy"
-		else "斗法中 (%s) 点地移军 | 1/2/3姿态 | Q/W/E灵力神通 | Tab切队" % aname
+		else "斗法中 (%s) 点地移军 | 1/2/3姿态 | Q/W/E灵力神通 | F掌门绝技 | Tab切队" % aname
 	)
 
 func _set_stance(st: String) -> void:
@@ -616,6 +632,37 @@ func _cast_edict(eid: String) -> void:
 		AudioMgr.play_sfx("edict_five", -4.0, 0.03)
 		_push_log("神通【五行天雷】雷火轰鸣！")
 
+func _cast_leader_skill() -> void:
+	if _phase != "combat" or _leader_skill_cd > 0.0:
+		return
+	var leader: Dictionary = {}
+	for u in _canvas.units:
+		if u.alive and u.is_leader:
+			leader = u
+			break
+	var enemies := _get_alive_team("enemy")
+	if leader.is_empty() or enemies.is_empty():
+		return
+	var best_e: Dictionary = enemies[0]
+	var best_d := 999999.0
+	for e in enemies:
+		var d: float = leader.pos.distance_to(e.pos)
+		if d < best_d:
+			best_d = d
+			best_e = e
+	_leader_skill_cd = 14.0
+	var is_jade: bool = (GameState.equipped.get("weapon", "") == "jade_sword")
+	var sname := "碧霄贯虹剑" if is_jade else "青锋破月斩"
+	var dmg := float(leader.atk) * (2.65 if is_jade else 2.25)
+	_canvas.edict_fx.append({"kind": "leader_slash", "start": leader.pos, "pos": best_e.pos, "age": 0.0, "life": 0.48})
+	_canvas.add_trauma(0.56)
+	_hitstop_timer = maxf(_hitstop_timer, 0.06)
+	AudioMgr.play_sfx("hit_crit", -2.0, 0.04)
+	for e in enemies:
+		if e.pos.distance_to(best_e.pos) <= 125.0:
+			_apply_damage(e, dmg, leader, true, false)
+	_push_log("掌门绝技【%s】剑气贯空！" % sname)
+
 func _push_log(msg: String) -> void:
 	_battle_logs.append(msg)
 	if _battle_logs.size() > 4:
@@ -632,6 +679,7 @@ func _process(delta: float) -> void:
 		else:
 			var dt := minf(delta, 0.08) * _speed
 			_canvas.elapsed += dt
+			_leader_skill_cd = maxf(0.0, _leader_skill_cd - dt)
 			var dh := GameState.get_dao_heart_buff()
 			var mana_regen := 6.5 * float(dh.mana_mult) * float(GameState.spirit_root.get("mana_regen_mult", 1.0)) * (1.0 + float(GameState.spell_levels.get("vein_master", 0)) * 0.18 + float(GameState.spell_levels.get("arrow_rain", 0)) * 0.10)
 			_mana = minf(100.0, _mana + mana_regen * dt)
@@ -648,6 +696,10 @@ func _update_edict_labels() -> void:
 		var lack := int(ceil(cost - _mana))
 		btn.text = ("%s 耗%d灵" % [specs[k][0], int(cost)]) if lack <= 0 else ("%s 差%d灵" % [specs[k][0], lack])
 		btn.disabled = (_mana < cost)
+	if _leader_skill_btn != null:
+		var sname := "碧霄贯虹剑" if GameState.equipped.get("weapon", "") == "jade_sword" else "青锋破月斩"
+		_leader_skill_btn.text = ("%s(F) 无耗" % sname) if _leader_skill_cd <= 0.0 else ("%s 冷却%ds" % [sname, int(ceil(_leader_skill_cd))])
+		_leader_skill_btn.disabled = (_leader_skill_cd > 0.0)
 
 func _get_alive_team(team: String) -> Array[Dictionary]:
 	var arr: Array[Dictionary] = []
@@ -719,6 +771,30 @@ func _step_combat(dt: float) -> void:
 					AudioMgr.play_sfx("boss_warn", -4.0, 0.05)
 					_push_log("黑水玄蛟蓄力黑水翻江，速开玄龟固阵！")
 					continue
+
+		if u.team == "enemy" and u.unit_id == "ancient_golem":
+			if bool(u.get("elite_charging", false)):
+				u.boss_charge_t = float(u.boss_charge_t) - dt
+				if float(u.boss_charge_t) <= 0.0:
+					u.elite_charging = false
+					var c_pos: Vector2 = u.boss_charge_pos
+					_canvas.ripples.append({"pos": c_pos, "age": 0.0, "life": 0.55, "color": Color("#ff6b5e")})
+					_canvas.add_trauma(0.35)
+					AudioMgr.play_sfx("edict_five", -6.0, 0.05)
+					for a in allies:
+						if a.alive and a.pos.distance_to(c_pos) <= 92.0:
+							_apply_damage(a, float(u.atk) * 1.4, u, true, false)
+				continue
+			elif not bool(u.get("elite_used", false)) and float(u.hp) < float(u.max_hp) * 0.65 and not allies.is_empty() and _canvas.telegraphs.size() == 0:
+				u.elite_used = true
+				u.elite_charging = true
+				u.boss_charge_t = 0.85
+				var c_pos: Vector2 = allies[randi() % allies.size()].pos
+				u.boss_charge_pos = c_pos
+				_canvas.telegraphs.append({"pos": c_pos, "radius": 92.0, "age": 0.0, "life": 0.85})
+				AudioMgr.play_sfx("boss_warn", -7.0, 0.06)
+				_push_log("%s蓄力震地重击，注意规避红圈！" % u.name)
+				continue
 
 		if u.team == "ally" and u.order == "retreat":
 			_move_unit(u, Vector2(40, u.pos.y), float(u.speed) * 1.15 * dt)
@@ -818,6 +894,8 @@ func _perform_attack(u: Dictionary, target: Dictionary, targets: Array[Dictionar
 	var dh := GameState.get_dao_heart_buff()
 	if u.team == "ally":
 		_mana = minf(100.0, _mana + 1.5)
+		var tomb_lv := int(GameState.sect_halls.get("sword_tomb", 1))
+		dmg *= 1.0 + float(tomb_lv - 1) * 0.06
 		if u.role == "sword" or u.is_leader:
 			dmg *= 1.0 + float(GameState.spell_levels.get("sword_art", 0)) * 0.12
 			if _active_array == "qinglian":
@@ -916,11 +994,11 @@ func _apply_damage(target: Dictionary, raw_dmg: float, source: Variant, is_crit:
 		elif source.team == "enemy" and _enemy_stats_dmg.has(source.unit_id):
 			_enemy_stats_dmg[source.unit_id].dmg += int(dmg)
 
-	var ft_pos: Vector2 = target.pos + Vector2(randf_range(-18, 18), randf_range(-42, -30))
+	var ft_pos: Vector2 = target.pos + Vector2(randf_range(-24, 24), randf_range(-44, -32))
 	for existing in _canvas.floating_texts:
-		if existing.pos.distance_to(ft_pos) < 28.0:
-			ft_pos += Vector2(randf_range(-18, 18), -20.0)
-	if _canvas.floating_texts.size() >= 14:
+		if existing.pos.distance_to(ft_pos) < 34.0:
+			ft_pos += Vector2(randf_range(-26, 26), -26.0)
+	if _canvas.floating_texts.size() >= 12:
 		_canvas.floating_texts.pop_front()
 	_canvas.floating_texts.append({
 		"pos": ft_pos,

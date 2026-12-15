@@ -6,6 +6,7 @@ var _sub_item_cat: String = "all" # all | artifact | pill | material
 var _sect_tree_mode: bool = false
 
 var _body: VBoxContainer
+var _frame: PanelContainer
 var _title_lbl: Label
 var _nav_btns: Dictionary = {}
 var _selected_spell: String = "sword_art"
@@ -25,6 +26,7 @@ func _ready() -> void:
 	add_child(dim)
 
 	var frame := PanelContainer.new()
+	_frame = frame
 	frame.position = Vector2(56, 36)
 	frame.size = Vector2(1168, 648)
 	InkTheme.apply_ink_panel(frame, 18.0)
@@ -441,15 +443,25 @@ func _render_spells() -> void:
 	]
 	lv.add_child(info_lbl)
 
+	var is_trib := GameState.is_major_breakthrough()
 	var brk_btn := Button.new()
-	brk_btn.text = "已臻化神绝巅" if is_max_r else ("破境至%s" % next_r.name if GameState.can_breakthrough() else "破境至%s (%d/%d)" % [next_r.name, GameState.cultivation_qi, int(realm.req_qi)])
+	if is_max_r:
+		brk_btn.text = "已臻化神绝巅"
+	elif GameState.can_breakthrough():
+		brk_btn.text = ("引动天劫破境至%s" if is_trib else "破境至%s") % next_r.name
+	else:
+		brk_btn.text = "破境至%s (%d/%d)" % [next_r.name, GameState.cultivation_qi, int(realm.req_qi)]
 	brk_btn.custom_minimum_size = Vector2(0, 46)
 	brk_btn.disabled = not GameState.can_breakthrough()
-	InkTheme.apply_button_variant(brk_btn, "gold" if GameState.can_breakthrough() else "default")
+	InkTheme.apply_button_variant(brk_btn, ("danger" if is_trib else "gold") if GameState.can_breakthrough() else "default")
 	InkTheme.bind_button_juice(brk_btn)
 	brk_btn.pressed.connect(func():
-		_feedback_lbl.text = GameState.attempt_breakthrough()
-		_render()
+		if is_trib:
+			_open_tribulation_modal()
+		else:
+			_feedback_lbl.text = GameState.attempt_breakthrough()
+			AudioMgr.play_sfx("level_up", -5.0, 0.04)
+			_render()
 	)
 	lv.add_child(brk_btn)
 
@@ -522,6 +534,137 @@ func _render_spells() -> void:
 			_render()
 	)
 	dhbox.add_child(up_btn)
+
+func _open_tribulation_modal() -> void:
+	if _frame != null:
+		_frame.visible = false
+	var dim := ColorRect.new()
+	dim.color = Color(0.03, 0.04, 0.06, 0.90)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(dim)
+
+	var panel := PanelContainer.new()
+	panel.position = Vector2(310, 140)
+	panel.size = Vector2(660, 440)
+	InkTheme.apply_ink_panel(panel, 20.0)
+	dim.add_child(panel)
+	InkTheme.animate_modal_open(panel, dim)
+
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	panel.add_child(v)
+
+	var realm := GameState.get_realm_info()
+	var next_r: Dictionary = GameState.REALMS[mini(GameState.realm_idx + 1, GameState.REALMS.size() - 1)]
+	var title := Label.new()
+	title.text = "九霄天劫渡劫：%s → %s" % [realm.name, next_r.name]
+	title.add_theme_font_size_override("font_size", 22)
+	title.add_theme_color_override("font_color", InkTheme.GOLD_BRIGHT)
+	v.add_child(title)
+
+	var pill_cnt := 0
+	for en in GameState.inventory:
+		if en.item_id == "trib_pill":
+			pill_cnt = int(en.count)
+			break
+
+	var use_pill := [pill_cnt > 0]
+	var info_card := PanelContainer.new()
+	info_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	InkTheme.apply_paper_panel(info_card, 14.0)
+	v.add_child(info_card)
+
+	var ih := HBoxContainer.new()
+	ih.add_theme_constant_override("separation", 16)
+	info_card.add_child(ih)
+
+	var t_ico := TextureRect.new()
+	t_ico.custom_minimum_size = Vector2(88, 88)
+	t_ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	t_ico.texture = PixelArtGen.get_icon_texture("tribulation")
+	ih.add_child(t_ico)
+
+	var detail_lbl := Label.new()
+	detail_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	detail_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	detail_lbl.add_theme_font_size_override("font_size", 15)
+	detail_lbl.add_theme_color_override("font_color", InkTheme.INK_DARK)
+	detail_lbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0))
+	ih.add_child(detail_lbl)
+
+	var pill_btn := Button.new()
+	pill_btn.custom_minimum_size = Vector2(0, 40)
+	pill_btn.disabled = (pill_cnt <= 0)
+	InkTheme.bind_button_juice(pill_btn)
+	v.add_child(pill_btn)
+
+	var refresh_trib := func() -> void:
+		var rate := GameState.get_tribulation_rate(bool(use_pill[0]))
+		var arr_lv := int(GameState.sect_halls.get("spirit_array", 1))
+		var arr_b := (arr_lv - 1) * 5
+		var pill_b := 20 if bool(use_pill[0]) else 0
+		var dh_b := 8 if GameState.dao_heart >= 80 else (0 if GameState.dao_heart >= 40 else -10)
+		var ref_sum := 0
+		for rk in GameState.artifact_refine:
+			ref_sum += int(GameState.artifact_refine[rk])
+		var ref_b := mini(12, ref_sum * 2)
+		var lose_qi := GameState.cultivation_qi - int(float(GameState.cultivation_qi) * 0.55)
+		var rem_qi := GameState.cultivation_qi - lose_qi
+		detail_lbl.text = (
+			"当前渡劫成功率：%d%%\n"
+			+ "算式：基础 62%% + 聚灵阵 +%d%% + 护脉丹 +%d%% + 保底 +%d%% + 道心法宝 %+d%%\n"
+			+ "若渡劫成功：踏入【%s】，悟道点 +3，劫火保底清零。\n"
+			+ "若渡劫失利：损折当前修为 %d 点（余 %d 点），道心 -8，下次保底 +20%%。"
+		) % [rate, arr_b, pill_b, GameState.tribulation_pity, dh_b + ref_b, next_r.name, lose_qi, rem_qi]
+		if pill_cnt <= 0:
+			pill_btn.text = "天劫护脉丹：无（可于山门炼丹阁第2重炼制）"
+			InkTheme.apply_button_variant(pill_btn, "default")
+		elif bool(use_pill[0]):
+			pill_btn.text = "▶ 引劫时消耗天劫护脉丹×1 (+20%%成功率，持有 %d)" % pill_cnt
+			InkTheme.apply_button_variant(pill_btn, "primary")
+		else:
+			pill_btn.text = "点击启用天劫护脉丹 (+20%%成功率，持有 %d)" % pill_cnt
+			InkTheme.apply_button_variant(pill_btn, "default")
+
+	pill_btn.pressed.connect(func():
+		use_pill[0] = not bool(use_pill[0])
+		refresh_trib.call()
+	)
+	refresh_trib.call()
+
+	var bot := HBoxContainer.new()
+	bot.alignment = BoxContainer.ALIGNMENT_END
+	bot.add_theme_constant_override("separation", 12)
+	v.add_child(bot)
+
+	var cancel_b := Button.new()
+	cancel_b.text = "暂缓渡劫"
+	cancel_b.custom_minimum_size = Vector2(130, 44)
+	InkTheme.bind_button_juice(cancel_b)
+	cancel_b.pressed.connect(func():
+		if _frame != null:
+			_frame.visible = true
+		dim.queue_free()
+	)
+	bot.add_child(cancel_b)
+
+	var go_b := Button.new()
+	go_b.text = "引动九霄天雷"
+	go_b.custom_minimum_size = Vector2(180, 44)
+	InkTheme.apply_button_variant(go_b, "danger")
+	InkTheme.bind_button_juice(go_b)
+	go_b.pressed.connect(func():
+		AudioMgr.play_sfx("tribulation_thunder", -3.0, 0.03)
+		var res := GameState.attempt_tribulation(bool(use_pill[0]))
+		if bool(res.ok):
+			AudioMgr.play_sfx("level_up", -4.0, 0.02)
+		_feedback_lbl.text = str(res.msg)
+		if _frame != null:
+			_frame.visible = true
+		dim.queue_free()
+		_render()
+	)
+	bot.add_child(go_b)
 
 func _render_sect() -> void:
 	var mode_row := HBoxContainer.new()

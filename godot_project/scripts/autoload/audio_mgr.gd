@@ -117,6 +117,17 @@ func _build_all_sfx() -> void:
 	_streams["victory"] = _synth_arpeggio([440.0, 523.25, 659.25, 880.0], 0.45, 0.7)
 	# 14. 暂退重整 (450ms)
 	_streams["defeat"] = _synth_arpeggio([392.0, 329.63, 293.66, 220.0], 0.45, 0.6)
+	# 15. 天劫雷鸣轰响 (480ms)
+	_streams["tribulation_thunder"] = _synth_tone(0.48, func(t: float, p: float) -> float:
+		var freq := lerpf(320.0, 48.0, p)
+		var crack := sin(TAU * 920.0 * t) * exp(-t * 28.0) * 0.45
+		var rumble := (sin(TAU * freq * t) * 0.55 + randf_range(-0.65, 0.65)) * exp(-t * 4.2)
+		return (crack + rumble) * 0.75
+	)
+	# 16. 丹炉成丹清越铃鸣 (300ms)
+	_streams["alchemy_done"] = _synth_arpeggio([659.25, 783.99, 1046.5], 0.30, 0.62)
+	# 17. 奇遇玉简清音 (280ms)
+	_streams["event_chime"] = _synth_arpeggio([587.33, 880.0, 1174.66], 0.28, 0.58)
 
 func _synth_tone(duration: float, sample_fn: Callable) -> AudioStreamWAV:
 	var n := maxi(1, int(duration * SAMPLE_RATE))

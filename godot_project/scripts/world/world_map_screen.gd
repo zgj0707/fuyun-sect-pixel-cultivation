@@ -6,6 +6,7 @@ signal enter_battle(enemy_group: Dictionary)
 
 const EncounterDialogScript = preload("res://scripts/ui/encounter_dialog.gd")
 const ManageModalsScript = preload("res://scripts/ui/manage_modals.gd")
+const EventDialogScript = preload("res://scripts/ui/event_dialog.gd")
 
 var _top_stats_lbl: Label
 var _pause_btn: Button
@@ -22,6 +23,8 @@ var _dragging: bool = false
 var _map_tex: ImageTexture
 var _clouds: Array[Dictionary] = []
 var _encounter_cooldown: float = 0.0
+var _event_cooldown: float = 0.0
+var _travel_event_dist: float = 0.0
 var _chase_enemy_id: String = ""
 var _pulse_t: float = 0.0
 
@@ -66,6 +69,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _process(delta: float) -> void:
 	_encounter_cooldown = maxf(0.0, _encounter_cooldown - delta)
+	_event_cooldown = maxf(0.0, _event_cooldown - delta)
 	_pulse_t += delta
 	if _modal_layer.get_child_count() == 0:
 		var pan := Vector2.ZERO
@@ -95,7 +99,9 @@ func _process(delta: float) -> void:
 			spd *= GameState.world_speed
 			var diff := GameState.world_target - GameState.world_pos
 			if diff.length() > 3.0:
-				GameState.world_pos += diff.normalized() * minf(diff.length(), spd * delta)
+				var step_len := minf(diff.length(), spd * delta)
+				GameState.world_pos += diff.normalized() * step_len
+				_travel_event_dist += step_len
 			else:
 				GameState.world_pos = GameState.world_target
 			GameState.advance_time(delta * 18.0 * GameState.world_speed)
@@ -106,6 +112,11 @@ func _process(delta: float) -> void:
 			if _encounter_cooldown <= 0.0 and GameState.world_pos.distance_to(e.pos) < 34.0:
 				_trigger_encounter(e)
 				break
+
+		if _modal_layer.get_child_count() == 0 and _event_cooldown <= 0.0 and _travel_event_dist >= 460.0:
+			_travel_event_dist = 0.0
+			_event_cooldown = 18.0
+			_trigger_world_event()
 	queue_redraw()
 
 func _gui_input(event: InputEvent) -> void:
@@ -217,6 +228,9 @@ func _draw() -> void:
 		draw_rect(Rect2(c.pos.x, c.pos.y, c.w, 20), Color(0.95, 0.93, 0.88, 0.14))
 
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	var tp := GameState.get_time_period()
+	if tp.tint.a > 0.005:
+		draw_rect(Rect2(0, 0, 1280, 720), tp.tint)
 
 func _build_hud() -> void:
 	# 顶部单条青墨玉简栏
@@ -343,12 +357,14 @@ func _refresh_hud() -> void:
 	var w_str := ("(+%d伤)" % w_cnt) if w_cnt > 0 else ""
 	var realm := GameState.get_realm_info()
 	var dh := GameState.get_dao_heart_buff()
-	_top_stats_lbl.text = "%s (%s)  |  灵石 %d  |  弟子 %d%s  |  道心 %d(%s)  |  修为 %d/%d  |  第%d劫 %s  |  %s" % [
+	var tp := GameState.get_time_period()
+	var tp_str := ("%s(灵材+15%%)" if bool(tp.night_bonus) else "%s") % str(tp.name)
+	_top_stats_lbl.text = "%s (%s) | 灵石 %d | 弟子 %d%s | 道心 %d(%s) | 修为 %d/%d | %s %s | %s" % [
 		GameState.player_name, realm.name, GameState.spirit_stones,
 		GameState.get_total_disciples(), w_str,
 		GameState.dao_heart, dh.label,
 		GameState.cultivation_qi, int(realm.req_qi),
-		GameState.world_wave, GameState.format_calendar().substr(4), status
+		tp_str, GameState.format_calendar().substr(4), status
 	]
 	_pause_btn.text = "▶继续" if GameState.world_paused else "⏸暂停"
 	InkTheme.apply_button_variant(_s1_btn, "primary" if GameState.world_speed < 1.5 and not GameState.world_paused else "default")
@@ -365,6 +381,19 @@ func _trigger_encounter(enemy_group: Dictionary) -> void:
 		_encounter_cooldown = 3.0
 		GameState.world_target = GameState.world_pos + Vector2(-50, 25)
 		_log_lbl.text = "催动遁法暂避锋芒，脱离了敌修警戒。"
+	)
+	_modal_layer.add_child(dlg)
+
+func _trigger_world_event(event_idx: int = -1) -> void:
+	GameState.world_paused = true
+	_refresh_hud()
+	var ev_data: Dictionary = GameState.WORLD_EVENTS[randi() % GameState.WORLD_EVENTS.size()] if event_idx < 0 else GameState.WORLD_EVENTS[clampi(event_idx, 0, GameState.WORLD_EVENTS.size() - 1)]
+	var dlg := Control.new()
+	dlg.set_script(EventDialogScript)
+	dlg.setup(ev_data)
+	dlg.event_closed.connect(func(res_msg: String):
+		_log_lbl.text = res_msg
+		_refresh_hud()
 	)
 	_modal_layer.add_child(dlg)
 
@@ -484,7 +513,7 @@ func _open_settlement(s: Dictionary, initial_tab: String = "") -> void:
 	var stype := str(s.get("type", "market"))
 	var tab_specs := []
 	if stype == "sect":
-		tab_specs = [["收徒堂", "recruit"], ["炼丹房", "alchemy"], ["护山灵泉", "spring"]]
+		tab_specs = [["收徒堂", "recruit"], ["炼丹房", "alchemy"], ["宗门建设", "halls"], ["护山灵泉", "spring"]]
 	elif stype == "vein":
 		tab_specs = [["护脉聚灵", "vein"]]
 	else:
@@ -523,6 +552,7 @@ func _open_settlement(s: Dictionary, initial_tab: String = "") -> void:
 						msg.text = "灵石不足！"
 				)
 				content.add_child(b1)
+				var preach_lv := int(GameState.sect_halls.get("preach_hall", 1))
 				var b2 := Button.new()
 				b2.text = "特招内门剑修 (+1名 %d灵石 需声望10)" % int(85 * discount)
 				b2.custom_minimum_size = Vector2(0, 46)
@@ -536,32 +566,57 @@ func _open_settlement(s: Dictionary, initial_tab: String = "") -> void:
 						msg.text = "迎入 1 名内门剑修！"
 				)
 				content.add_child(b2)
+				for extra_u in [["inner_tank", "内门体修", 90], ["inner_talisman", "内门符修", 95]]:
+					var eb := Button.new()
+					var ec := int(float(extra_u[2]) * discount)
+					eb.text = "特招%s (+1名 %d灵石 %s)" % [extra_u[1], ec, "可招募" if preach_lv >= 2 else "需传功堂2级"]
+					eb.custom_minimum_size = Vector2(0, 44)
+					eb.disabled = (preach_lv < 2 or GameState.spirit_stones < ec)
+					InkTheme.bind_button_juice(eb)
+					eb.pressed.connect(func():
+						if GameState.spirit_stones >= ec:
+							GameState.spirit_stones -= ec
+							GameState.add_disciple(extra_u[0], 1)
+							msg.text = "迎入 1 名%s！" % extra_u[1]
+							render_tab_ref[0].call("recruit")
+					)
+					content.add_child(eb)
 			"alchemy":
+				var al_lv := int(GameState.sect_halls.get("alchemy_pavilion", 1))
 				var head_al := Label.new()
-				head_al.text = "炼成后存入乾坤袋服用  |  灵材：九叶灵草×%d  妖狼利齿×%d  凝煞丹核×%d" % [
-					_count_item("spirit_herb"), _count_item("wolf_fang"), _count_item("blood_core")
+				head_al.text = "炼丹阁 第 %d 重 (灵石消耗-%d%%) | 灵草×%d 妖狼利齿×%d 凝煞丹核×%d" % [
+					al_lv, (al_lv - 1) * 15, _count_item("spirit_herb"), _count_item("wolf_fang"), _count_item("blood_core")
 				]
 				head_al.add_theme_color_override("font_color", InkTheme.GOLD_BRIGHT)
 				content.add_child(head_al)
+				var al_sc := ScrollContainer.new()
+				al_sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+				content.add_child(al_sc)
+				var al_v := VBoxContainer.new()
+				al_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				al_v.add_theme_constant_override("separation", 6)
+				al_sc.add_child(al_v)
 				for rec in GameState.ALCHEMY_RECIPES:
 					var row := PanelContainer.new()
-					InkTheme.apply_paper_panel(row, 10.0)
-					content.add_child(row)
+					InkTheme.apply_paper_panel(row, 8.0)
+					al_v.add_child(row)
 					var rh := HBoxContainer.new()
-					rh.add_theme_constant_override("separation", 12)
+					rh.add_theme_constant_override("separation", 10)
 					row.add_child(rh)
 					var ico := TextureRect.new()
-					ico.custom_minimum_size = Vector2(40, 40)
+					ico.custom_minimum_size = Vector2(36, 36)
 					ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 					var pill_icon := str(GameState.ITEM_DEFS.get(rec.id, {}).get("icon", "pill"))
 					ico.texture = PixelArtGen.get_icon_texture(pill_icon)
 					rh.add_child(ico)
+					var req_lv := int(rec.get("req_lv", 1))
 					var have_mat := _count_item(rec.mat_id)
 					var need_mat := int(rec.mat_cnt)
-					var cost_st := int(rec.stone_cost)
+					var cost_st := GameState.get_alchemy_stone_cost(int(rec.stone_cost))
 					var mat_name: String = GameState.ITEM_DEFS[rec.mat_id].name
 					var rl := Label.new()
 					rl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+					rl.add_theme_font_size_override("font_size", 14)
 					rl.add_theme_color_override("font_color", InkTheme.INK_DARK)
 					rl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0))
 					rl.text = "【%s】%s\n消耗：%s %d/%d + %d 灵石" % [
@@ -569,17 +624,70 @@ func _open_settlement(s: Dictionary, initial_tab: String = "") -> void:
 					]
 					rh.add_child(rl)
 					var cb := Button.new()
-					var can_craft := (have_mat >= need_mat and GameState.spirit_stones >= cost_st)
-					cb.text = "开炉炼丹" if can_craft else ("缺少" + mat_name if have_mat < need_mat else "灵石不足")
+					var unlocked := (al_lv >= req_lv)
+					var can_craft := (unlocked and have_mat >= need_mat and GameState.spirit_stones >= cost_st)
+					cb.text = ("需炼丹阁%d级" % req_lv) if not unlocked else ("开炉炼丹" if can_craft else ("缺少" + mat_name if have_mat < need_mat else "灵石不足"))
 					cb.disabled = not can_craft
-					cb.custom_minimum_size = Vector2(138, 42)
+					cb.custom_minimum_size = Vector2(142, 40)
 					InkTheme.apply_button_variant(cb, "primary" if can_craft else "default")
 					InkTheme.bind_button_juice(cb)
 					cb.pressed.connect(func():
 						msg.text = GameState.craft_alchemy(rec.id)
+						AudioMgr.play_sfx("alchemy_done", -5.0, 0.04)
 						render_tab_ref[0].call("alchemy")
 					)
 					rh.add_child(cb)
+			"halls":
+				var h_head := Label.new()
+				h_head.text = "浮云山门四堂建设（当前灵石：%d | 九叶灵草×%d | 凝煞丹核×%d）" % [
+					GameState.spirit_stones, _count_item("spirit_herb"), _count_item("blood_core")
+				]
+				h_head.add_theme_color_override("font_color", InkTheme.GOLD_BRIGHT)
+				content.add_child(h_head)
+				for hd in GameState.SECT_HALL_DEFS:
+					var hid := str(hd.id)
+					var hlv := int(GameState.sect_halls.get(hid, 1))
+					var hcost := GameState.get_hall_upgrade_cost(hid)
+					var row := PanelContainer.new()
+					InkTheme.apply_paper_panel(row, 8.0)
+					content.add_child(row)
+					var rh := HBoxContainer.new()
+					rh.add_theme_constant_override("separation", 12)
+					row.add_child(rh)
+					var hico := TextureRect.new()
+					hico.custom_minimum_size = Vector2(40, 40)
+					hico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+					hico.texture = PixelArtGen.get_icon_texture(hd.icon)
+					rh.add_child(hico)
+					var hl_lbl := Label.new()
+					hl_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+					hl_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+					hl_lbl.add_theme_font_size_override("font_size", 14)
+					hl_lbl.add_theme_color_override("font_color", InkTheme.INK_DARK)
+					hl_lbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0))
+					var cost_txt := "已达最高三重" if bool(hcost.maxed) else ("消耗：%d 灵石、%s×1（持有 %d）" % [
+						int(hcost.stones), GameState.ITEM_DEFS[hcost.mat_id].name, _count_item(hcost.mat_id)
+					])
+					hl_lbl.text = "【%s 第%d/%d重】%s\n%s" % [hd.name, hlv, int(hd.max_lv), hd.desc, cost_txt]
+					rh.add_child(hl_lbl)
+					var hb_up := Button.new()
+					hb_up.custom_minimum_size = Vector2(138, 42)
+					if bool(hcost.maxed):
+						hb_up.text = "已圆满"
+						hb_up.disabled = true
+						InkTheme.apply_button_variant(hb_up, "default")
+					else:
+						var can_up := (GameState.spirit_stones >= int(hcost.stones) and _count_item(hcost.mat_id) >= 1)
+						hb_up.text = "扩建升重" if can_up else "资源不足"
+						hb_up.disabled = not can_up
+						InkTheme.apply_button_variant(hb_up, "gold" if can_up else "default")
+					InkTheme.bind_button_juice(hb_up)
+					hb_up.pressed.connect(func():
+						msg.text = GameState.upgrade_sect_hall(hid)
+						AudioMgr.play_sfx("level_up", -5.0, 0.04)
+						render_tab_ref[0].call("halls")
+					)
+					rh.add_child(hb_up)
 			"spring":
 				var w := GameState.get_total_wounded()
 				var hl := Label.new()

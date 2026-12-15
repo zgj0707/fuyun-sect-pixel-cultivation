@@ -43,6 +43,7 @@ func get_cultivator_texture(role_key: String, _skin: Color = Color.WHITE, _hair:
 		"beast_wyrm": "unit_wyrm",
 		"demon": "unit_demon",
 		"enemy_sect": "unit_enemy_sect",
+		"ancient_golem": "unit_golem",
 		"old_taoist": "portrait_taoist"
 	}
 	var fname: String = png_map.get(role_key, "unit_outer")

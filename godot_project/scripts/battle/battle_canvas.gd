@@ -224,6 +224,17 @@ func _draw() -> void:
 			draw_arc(ef.pos, 82.0, -p * 4.0, -p * 4.0 + TAU * 0.85, 20, Color("#e85d46", 0.7 * fade), 2.4)
 		elif ef.kind == "rain":
 			draw_rect(Rect2(0, 0, 1280, 720), Color(0.06, 0.09, 0.12, 0.18 * fade))
+		elif ef.kind == "leader_slash":
+			var st: Vector2 = ef.get("start", ef.pos - Vector2(120, 0))
+			var en: Vector2 = ef.pos
+			var dir: Vector2 = (en - st).normalized()
+			var perp := Vector2(-dir.y, dir.x)
+			draw_circle(st, 22.0 * fade, Color("#fff3b8", 0.85 * fade))
+			draw_line(st, en, Color("#fff9dc", 0.96 * fade), 16.0 * fade)
+			draw_line(st + perp * 12.0, en + perp * 12.0, Color("#e0bc75", 0.80 * fade), 5.0 * fade)
+			draw_line(st - perp * 12.0, en - perp * 12.0, Color("#76d4b3", 0.80 * fade), 5.0 * fade)
+			draw_arc(en, 35.0 + p * 95.0, 0, TAU, 24, Color("#ffe885", 0.92 * fade), 4.0)
+			draw_arc(en, 20.0 + p * 60.0, 0, TAU, 18, Color("#1b2228", 0.75 * fade), 2.5)
 
 	# 抛物线弹性飘字（高对比亮色 + 浓墨粗描边）
 	for ft in floating_texts:

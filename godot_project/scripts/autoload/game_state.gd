@@ -136,7 +136,8 @@ const UNIT_DEFS := {
 	"beast_wolf": {"id": "beast_wolf", "name": "嗜血妖狼", "tier": 1, "role": "melee", "range": 34.0, "hp": 125, "atk": 20, "def": 4, "speed": 88.0, "interval": 0.85},
 	"beast_wyrm": {"id": "beast_wyrm", "name": "黑水玄蛟", "tier": 4, "role": "boss", "range": 62.0, "hp": 1450, "atk": 54, "def": 18, "speed": 56.0, "interval": 1.3},
 	"demon": {"id": "demon", "name": "血煞魔修", "tier": 2, "role": "melee", "range": 42.0, "hp": 175, "atk": 27, "def": 8, "speed": 74.0, "interval": 0.98},
-	"enemy_sect": {"id": "enemy_sect", "name": "赤阳宗弟子", "tier": 2, "role": "sword", "range": 165.0, "hp": 185, "atk": 29, "def": 10, "speed": 70.0, "interval": 1.02}
+	"enemy_sect": {"id": "enemy_sect", "name": "赤阳宗弟子", "tier": 2, "role": "sword", "range": 165.0, "hp": 185, "atk": 29, "def": 10, "speed": 70.0, "interval": 1.02},
+	"ancient_golem": {"id": "ancient_golem", "name": "上古剑傀儡", "tier": 3, "role": "tank", "range": 48.0, "hp": 480, "atk": 38, "def": 24, "speed": 54.0, "interval": 1.2}
 }
 
 # 四大道脉 8 门核心功法
@@ -163,16 +164,79 @@ const ITEM_DEFS := {
 	"fire_talisman": {"id": "fire_talisman", "name": "烈阳镇魂符", "slot": "talisman", "cat": "artifact", "rarity": "灵宝", "icon": "talisman", "atk": 16, "def": 3, "hp": 20, "price": 280, "desc": "蕴含离火真元的本命符宝，神通威力与暴击显著提升。"},
 	"heal_pill": {"id": "heal_pill", "name": "回春养脉丹", "slot": "consumable", "cat": "pill", "rarity": "丹药", "icon": "pill", "atk": 0, "def": 0, "hp": 0, "price": 45, "desc": "治愈至多 3 名重伤弟子，并稳固宗门道心 +6。"},
 	"calm_pill": {"id": "calm_pill", "name": "清心宁神丹", "slot": "consumable", "cat": "pill", "rarity": "丹药", "icon": "pill", "atk": 0, "def": 0, "hp": 0, "price": 60, "desc": "驱散心魔杂念，宗门道心大幅提升 +18。"},
-	"qi_pill": {"id": "qi_pill", "name": "聚气破境丹", "slot": "consumable", "cat": "pill", "rarity": "丹药", "icon": "lotus", "atk": 0, "def": 0, "hp": 0, "price": 110, "desc": "服用立增 90 点修为灵气，助掌门早日破境。"},
+	"qi_pill": {"id": "qi_pill", "name": "聚气破境丹", "slot": "consumable", "cat": "pill", "rarity": "丹药", "icon": "lotus", "atk": 0, "def": 0, "hp": 0, "price": 110, "desc": "服用立增 90 点修为，助掌门早日破境。"},
+	"trib_pill": {"id": "trib_pill", "name": "天劫护脉丹", "slot": "consumable", "cat": "pill", "rarity": "丹药", "icon": "tribulation", "atk": 0, "def": 0, "hp": 0, "price": 160, "desc": "大境界渡劫时使用，可护住心脉并提升渡劫成功率 +20%。"},
+	"revive_pill": {"id": "revive_pill", "name": "九转还魂丹", "slot": "consumable", "cat": "pill", "rarity": "丹药", "icon": "lotus", "atk": 0, "def": 0, "hp": 0, "price": 190, "desc": "服用可瞬间治愈全宗重伤弟子，并使宗门道心 +15。"},
 	"spirit_herb": {"id": "spirit_herb", "name": "九叶灵草", "slot": "material", "cat": "material", "rarity": "灵材", "icon": "herb", "atk": 0, "def": 0, "hp": 0, "price": 28, "desc": "山野灵脉孕育的仙草，炼制回春丹与温养法宝必备。"},
 	"wolf_fang": {"id": "wolf_fang", "name": "妖狼利齿", "slot": "material", "cat": "material", "rarity": "灵材", "icon": "sword", "atk": 0, "def": 0, "hp": 0, "price": 32, "desc": "黑风妖狼精魄所凝，可用于祭炼法宝或炼制清心丹。"},
 	"blood_core": {"id": "blood_core", "name": "凝煞丹核", "slot": "material", "cat": "material", "rarity": "灵材", "icon": "talisman", "atk": 0, "def": 0, "hp": 0, "price": 75, "desc": "魔修或妖兽首领内丹，炼制聚气破境丹与高阶祭炼之宝。"}
 }
 
 const ALCHEMY_RECIPES := [
-	{"id": "heal_pill", "name": "回春养脉丹", "mat_id": "spirit_herb", "mat_cnt": 1, "stone_cost": 25, "desc": "治愈伤员 3 名，道心 +6"},
-	{"id": "calm_pill", "name": "清心宁神丹", "mat_id": "wolf_fang", "mat_cnt": 1, "stone_cost": 35, "desc": "驱散心魔，道心 +18"},
-	{"id": "qi_pill", "name": "聚气破境丹", "mat_id": "blood_core", "mat_cnt": 1, "stone_cost": 60, "desc": "修为灵气 +90，加速破境"}
+	{"id": "heal_pill", "name": "回春养脉丹", "mat_id": "spirit_herb", "mat_cnt": 1, "stone_cost": 25, "req_lv": 1, "desc": "治愈伤员 3 名，道心 +6"},
+	{"id": "calm_pill", "name": "清心宁神丹", "mat_id": "wolf_fang", "mat_cnt": 1, "stone_cost": 35, "req_lv": 1, "desc": "驱散心魔，道心 +18"},
+	{"id": "qi_pill", "name": "聚气破境丹", "mat_id": "blood_core", "mat_cnt": 1, "stone_cost": 60, "req_lv": 1, "desc": "修为 +90，加速破境"},
+	{"id": "trib_pill", "name": "天劫护脉丹", "mat_id": "blood_core", "mat_cnt": 1, "stone_cost": 80, "req_lv": 2, "desc": "大境界渡劫成功率 +20%"},
+	{"id": "revive_pill", "name": "九转还魂丹", "mat_id": "blood_core", "mat_cnt": 1, "stone_cost": 100, "req_lv": 3, "desc": "治愈全宗伤员，道心 +15"}
+]
+
+const SECT_HALL_DEFS := [
+	{"id": "spirit_array", "name": "聚灵大阵", "max_lv": 3, "icon": "array", "desc": "第1重起每日产出 35×重数 灵石与 18×重数 修为，战场初始灵力+10×重数；第2/3重额外提供渡劫率+5%/+10%。"},
+	{"id": "alchemy_pavilion", "name": "炼丹阁", "max_lv": 3, "icon": "furnace", "desc": "每重降低炼丹灵石消耗 15%；第2重解锁天劫护脉丹，第3重解锁九转还魂丹。"},
+	{"id": "preach_hall", "name": "传功堂", "max_lv": 3, "icon": "lotus", "desc": "每重战后弟子历练 +15%；第2重解锁直接招收内门体修与内门符修。"},
+	{"id": "sword_tomb", "name": "护山剑冢", "max_lv": 3, "icon": "sword", "desc": "弟子可入冢借剑温养剑意，每重全宗参战攻击 +6%。"}
+]
+
+const WORLD_EVENTS := [
+	{
+		"id": "ev_sword_stele", "title": "上古剑冢残碑",
+		"story": "行军途经一处荒废古崖，半截青石剑碑隐隐发出剑鸣，碑面刻有残缺剑意。",
+		"choices": [
+			{"label": "静心参悟碑中剑意 (修为 +55, 道心 +5)", "req_stones": 0},
+			{"label": "以灵石温养碑魂悟道 (耗 60 灵石, 悟道点 +1)", "req_stones": 60},
+			{"label": "拾取守墓妖狼遗落的利齿 (妖狼利齿×2)", "req_stones": 0}
+		]
+	},
+	{
+		"id": "ev_alchemy_cave", "title": "陨落丹修洞府",
+		"story": "山涧石壁后露出一座尘封石室，丹架上尚存数瓶完好灵丹与九叶灵草。",
+		"choices": [
+			{"label": "收取架上灵草灵丹 (九叶灵草×2, 回春丹×1)", "req_stones": 0},
+			{"label": "拜祭前辈遗骸再寻秘藏 (道心 +10, 灵石 +90)", "req_stones": 0}
+		]
+	},
+	{
+		"id": "ev_spirit_spring", "title": "灵泉秘眼涌现",
+		"story": "林间地脉忽有灵雾喷涌，一泓清澈灵泉汩汩冒出浓郁天地灵气。",
+		"choices": [
+			{"label": "率弟子打坐汲取灵气 (修为 +70, 治愈全宗伤员)", "req_stones": 0},
+			{"label": "采撷泉畔灵草 (九叶灵草×3, 灵石 +60)", "req_stones": 0}
+		]
+	},
+	{
+		"id": "ev_rogue_market", "title": "散修黑市奇珍",
+		"story": "一名斗笠散修拦路兜售几件来历神秘的灵宝与内丹，开价颇为干脆。",
+		"choices": [
+			{"label": "购入凝煞丹核与灵草 (耗 90 灵石, 凝煞丹核×1, 九叶灵草×2)", "req_stones": 90},
+			{"label": "切磋换取修炼心得 (修为 +45, 弟子历练 +40)", "req_stones": 0}
+		]
+	},
+	{
+		"id": "ev_heart_mirror", "title": "心魔古镜试炼",
+		"story": "古道旁一面青铜古镜无风自鸣，镜中映出宗门兴衰幻象，考验修士道心。",
+		"choices": [
+			{"label": "直面心魔稳守本心 (道心 +16, 修为 +35)", "req_stones": 0},
+			{"label": "以法剑震碎幻镜 (灵石 +110, 妖狼利齿×1)", "req_stones": 0}
+		]
+	},
+	{
+		"id": "ev_young_beast", "title": "灵禽落难择主",
+		"story": "一只羽翼带伤的灵禽跌落松枝，似受妖气侵袭，正向宗门队伍发出清鸣。",
+		"choices": [
+			{"label": "耗费灵石以灵药救治 (耗 50 灵石, 声望 +5, 道心 +12)", "req_stones": 50},
+			{"label": "采灵果安抚后放归山林 (修为 +40, 九叶灵草×1)", "req_stones": 0}
+		]
+	}
 ]
 
 const ARRAY_DEFS := {
@@ -234,6 +298,13 @@ var world_enemies: Array[Dictionary] = []
 var bounties: Array[Dictionary] = []
 var rumors: Array[String] = []
 var controlled_veins: Dictionary = {} # vein_id -> {claimed: bool, stored_stones: int, stored_qi: int}
+var sect_halls: Dictionary = {
+	"spirit_array": 1,
+	"alchemy_pavilion": 1,
+	"preach_hall": 1,
+	"sword_tomb": 1
+}
+var tribulation_pity: int = 0
 
 var formation_presets := {
 	"auto_reuse": false,
@@ -297,6 +368,8 @@ func new_game_defaults() -> void:
 	]
 	quests = {"recruit_10": true, "craft_pill": false, "first_win": false, "breakthrough": false, "finish_bounty": false}
 	controlled_veins = {"luoxia_vein": {"claimed": false, "stored_stones": 0, "stored_qi": 0}}
+	sect_halls = {"spirit_array": 1, "alchemy_pavilion": 1, "preach_hall": 1, "sword_tomb": 1}
+	tribulation_pity = 0
 	chronicle = ["[启程] 身怀%s踏出%s，立志重兴浮云宗山门。" % [spirit_root.name, destiny.origin]]
 
 	_init_world()
@@ -355,6 +428,13 @@ func spawn_world_enemies() -> void:
 			"formation_hint": "化形妖兽统领狼群，注意其红圈蓄力黑水翻江，及时施放玄龟固阵。",
 			"squads": [{"unit_id": "beast_wyrm", "count": 1}, {"unit_id": "beast_wolf", "count": 6 + extra}], "reward_stones": int(520 * wscale),
 			"loot_pool": ["blood_core", "array_plate", "wind_robe"]
+		},
+		{
+			"id": "e5", "name": "上古剑冢傀儡阵", "faction": "古阵遗族", "role_key": "ancient_golem",
+			"pos": Vector2(1420, 340), "origin": Vector2(1420, 340), "wave_scale": wscale,
+			"formation_hint": "上古青铜剑傀儡皮糙肉厚且善重击震地，宜以破军锥锋阵破甲并施放五行天雷。",
+			"squads": [{"unit_id": "ancient_golem", "count": 2 + mini(2, world_wave - 1)}, {"unit_id": "enemy_sect", "count": 4 + extra}], "reward_stones": int(440 * wscale),
+			"loot_pool": ["blood_core", "jade_sword", "spirit_pet"]
 		}
 	]
 
@@ -367,13 +447,60 @@ func can_breakthrough() -> bool:
 	var r := get_realm_info()
 	return cultivation_qi >= int(r.req_qi)
 
+func is_major_breakthrough() -> bool:
+	return realm_idx in [2, 4, 6, 7]
+
+func get_tribulation_rate(use_trib_pill: bool = false) -> int:
+	var base := 62
+	var dh_bonus := 8 if dao_heart >= 80 else (0 if dao_heart >= 40 else -10)
+	var array_bonus := (int(sect_halls.get("spirit_array", 1)) - 1) * 5
+	var ref_sum := 0
+	for k in artifact_refine:
+		ref_sum += int(artifact_refine[k])
+	var ref_bonus := mini(12, ref_sum * 2)
+	var pill_bonus := 20 if use_trib_pill else 0
+	return clampi(base + dh_bonus + array_bonus + ref_bonus + tribulation_pity + pill_bonus, 25, 98)
+
+func attempt_tribulation(use_trib_pill: bool = false) -> Dictionary:
+	if realm_idx >= REALMS.size() - 1:
+		return {"ok": false, "rate": 100, "roll": 0, "msg": "已证道化神，位列九州绝巅！"}
+	var r := get_realm_info()
+	var req: int = int(r.req_qi)
+	if cultivation_qi < req:
+		return {"ok": false, "rate": 0, "roll": 0, "msg": "修为不足（需 %d，当前 %d）" % [req, cultivation_qi]}
+	if use_trib_pill:
+		if not remove_item("trib_pill", 1):
+			use_trib_pill = false
+	var rate := get_tribulation_rate(use_trib_pill)
+	var roll := randi_range(1, 100)
+	if roll <= rate:
+		cultivation_qi -= req
+		realm_idx += 1
+		skill_points += 3
+		dao_heart = mini(100, dao_heart + 12)
+		tribulation_pity = 0
+		quests.breakthrough = true
+		var nr := get_realm_info()
+		var msg := "九霄神雷散尽！成功渡劫踏入【%s】，悟道点 +3，道心 +12！" % nr.name
+		chronicle.append("[渡劫] 抗过天劫雷罚，证入【%s】！" % nr.name)
+		state_changed.emit()
+		return {"ok": true, "rate": rate, "roll": roll, "msg": msg}
+	else:
+		cultivation_qi = int(float(cultivation_qi) * 0.55)
+		dao_heart = maxi(15, dao_heart - 8)
+		tribulation_pity += 20
+		var msg := "天劫反噬！修为损折部分，道心 -8，劫火淬体护佑（下次渡劫成功率 +20%）。"
+		chronicle.append("[劫难] 冲击大境界天劫失利，获劫火淬体保底 +20%。")
+		state_changed.emit()
+		return {"ok": false, "rate": rate, "roll": roll, "msg": msg}
+
 func attempt_breakthrough() -> String:
 	if realm_idx >= REALMS.size() - 1:
 		return "已证道化神，位列九州绝巅！"
 	var r := get_realm_info()
 	var req: int = int(r.req_qi)
 	if cultivation_qi < req:
-		return "修为灵气不足（需 %d，当前 %d）" % [req, cultivation_qi]
+		return "修为不足（需 %d，当前 %d）" % [req, cultivation_qi]
 	cultivation_qi -= req
 	realm_idx += 1
 	skill_points += 2
@@ -431,10 +558,49 @@ func refine_equipped_slot(slot: String) -> String:
 	state_changed.emit()
 	return "温养成功！【%s】晋升至 +%d 重！" % [ITEM_DEFS[iid].name, cur_lv + 1]
 
+func get_hall_upgrade_cost(hall_id: String) -> Dictionary:
+	var lv: int = int(sect_halls.get(hall_id, 1))
+	if lv >= 3:
+		return {"maxed": true, "stones": 0, "mat_id": "", "mat_cnt": 0}
+	var stones := 180 if lv == 1 else 360
+	var mat_id := "spirit_herb" if lv == 1 else "blood_core"
+	return {"maxed": false, "stones": stones, "mat_id": mat_id, "mat_cnt": 1}
+
+func upgrade_sect_hall(hall_id: String) -> String:
+	var cur_lv: int = int(sect_halls.get(hall_id, 1))
+	if cur_lv >= 3:
+		return "该堂口已扩建至最高三重！"
+	var cost := get_hall_upgrade_cost(hall_id)
+	var sc := int(cost.stones)
+	var mid := str(cost.mat_id)
+	var mname: String = ITEM_DEFS[mid].name
+	if spirit_stones < sc:
+		return "灵石不足（需 %d 灵石）" % sc
+	if not remove_item(mid, 1):
+		return "灵材不足（需 %s ×1）" % mname
+	spirit_stones -= sc
+	sect_halls[hall_id] = cur_lv + 1
+	var hname := hall_id
+	for hd in SECT_HALL_DEFS:
+		if hd.id == hall_id:
+			hname = str(hd.name)
+			break
+	chronicle.append("[宗门] 扩建【%s】至第 %d 重。" % [hname, cur_lv + 1])
+	state_changed.emit()
+	return "扩建成功！【%s】已升至 %d 级！" % [hname, cur_lv + 1]
+
+func get_alchemy_stone_cost(base_cost: int) -> int:
+	var lv: int = int(sect_halls.get("alchemy_pavilion", 1))
+	var mult := 1.0 - float(lv - 1) * 0.15
+	return maxi(10, int(round(float(base_cost) * mult)))
+
 func craft_alchemy(recipe_id: String) -> String:
+	var al_lv: int = int(sect_halls.get("alchemy_pavilion", 1))
 	for rec in ALCHEMY_RECIPES:
 		if rec.id == recipe_id:
-			var cost: int = int(rec.stone_cost)
+			if al_lv < int(rec.get("req_lv", 1)):
+				return "需先在山门扩建炼丹阁至 %d 级！" % int(rec.get("req_lv", 1))
+			var cost: int = get_alchemy_stone_cost(int(rec.stone_cost))
 			var mid: String = str(rec.mat_id)
 			var mcnt: int = int(rec.mat_cnt)
 			if spirit_stones < cost:
@@ -594,7 +760,15 @@ func equip_or_use(item_id: String) -> String:
 		elif item_id == "qi_pill":
 			cultivation_qi += 90
 			state_changed.emit()
-			return "服下%s，丹海充盈，修为灵气 +90！" % def.name
+			return "服下%s，丹海充盈，修为 +90！" % def.name
+		elif item_id == "trib_pill":
+			add_item("trib_pill", 1)
+			return "【天劫护脉丹】请在功法破境台大境界渡劫时使用。"
+		elif item_id == "revive_pill":
+			var cured_all := heal_wounded(999)
+			dao_heart = mini(100, dao_heart + 15)
+			state_changed.emit()
+			return "服下九转还魂丹，治愈全宗 %d 名伤员，道心 +15！" % cured_all
 
 	var slot: String = def.slot
 	var prev: String = equipped.get(slot, "")
@@ -706,7 +880,8 @@ func gain_battle_rewards(won: bool, enemy_group: Dictionary, ally_losses_by_uid:
 	else:
 		player_title = "浮云宗 少宗主"
 
-	var squad_xp := 50 + kills * 10
+	var preach_lv: int = int(sect_halls.get("preach_hall", 1))
+	var squad_xp := int(float(50 + kills * 10) * (1.0 + float(preach_lv - 1) * 0.15))
 	for s in squads:
 		s.xp = int(s.xp) + squad_xp
 
@@ -716,6 +891,8 @@ func gain_battle_rewards(won: bool, enemy_group: Dictionary, ally_losses_by_uid:
 		dao_heart = mini(100, dao_heart + 7)
 		for lid in enemy_group.get("loot_pool", []):
 			dropped_items.append(str(lid))
+		if get_time_period().night_bonus:
+			dropped_items.append("spirit_herb")
 		for b in bounties:
 			if b.accepted and not b.done and b.target_id == enemy_group.get("id", ""):
 				b.done = true
@@ -749,6 +926,10 @@ func advance_time(minutes_delta: float) -> void:
 	if day_minutes >= 24 * 60:
 		day_minutes -= 24 * 60
 		day_count += 1
+		# 聚灵大阵每日自动产出
+		var arr_lv: int = int(sect_halls.get("spirit_array", 1))
+		spirit_stones += arr_lv * 35
+		cultivation_qi += arr_lv * 18
 		# 已护持灵脉每日自动聚灵产出
 		for vid in controlled_veins:
 			var v: Dictionary = controlled_veins[vid]
@@ -761,6 +942,70 @@ func advance_time(minutes_delta: float) -> void:
 			month_count += 1
 	if int(day_minutes / 60) != prev_hour:
 		state_changed.emit()
+
+func get_time_period() -> Dictionary:
+	var h := int(day_minutes / 60) % 24
+	if h >= 5 and h < 10:
+		return {"name": "晨", "tint": Color(1.0, 0.96, 0.88, 0.06), "night_bonus": false}
+	elif h >= 10 and h < 17:
+		return {"name": "午", "tint": Color(1.0, 1.0, 1.0, 0.0), "night_bonus": false}
+	elif h >= 17 and h < 20:
+		return {"name": "暮", "tint": Color(0.95, 0.65, 0.40, 0.10), "night_bonus": false}
+	return {"name": "夜", "tint": Color(0.16, 0.24, 0.38, 0.16), "night_bonus": true}
+
+func resolve_world_event(event_id: String, choice_idx: int) -> String:
+	var msg := "虚惊一场，继续御风前行。"
+	match event_id:
+		"ev_sword_stele":
+			if choice_idx == 0:
+				cultivation_qi += 55; dao_heart = mini(100, dao_heart + 5)
+				msg = "参悟剑碑古意，修为 +55，道心 +5！"
+			elif choice_idx == 1 and spirit_stones >= 60:
+				spirit_stones -= 60; skill_points += 1
+				msg = "灵石温养碑魂，顿悟得悟道点 +1！"
+			else:
+				add_item("wolf_fang", 2)
+				msg = "收得碑下残剑灵材：妖狼利齿 ×2！"
+		"ev_alchemy_cave":
+			if choice_idx == 0:
+				add_item("spirit_herb", 2); add_item("heal_pill", 1)
+				msg = "寻得九叶灵草 ×2、回春养脉丹 ×1！"
+			else:
+				dao_heart = mini(100, dao_heart + 10); spirit_stones += 90
+				msg = "拜祭前辈获赠遗宝：道心 +10，灵石 +90！"
+		"ev_spirit_spring":
+			if choice_idx == 0:
+				cultivation_qi += 70; var c := heal_wounded(999)
+				msg = "灵泉吐纳修为 +70，治愈重伤弟子 %d 名！" % c
+			else:
+				add_item("spirit_herb", 3); spirit_stones += 60
+				msg = "采撷九叶灵草 ×3，拾得灵石 +60！"
+		"ev_rogue_market":
+			if choice_idx == 0 and spirit_stones >= 90:
+				spirit_stones -= 90; add_item("blood_core", 1); add_item("spirit_herb", 2)
+				msg = "购入凝煞丹核 ×1、九叶灵草 ×2！"
+			else:
+				cultivation_qi += 45
+				for sq in squads:
+					sq.xp = int(sq.xp) + 40
+				msg = "与散修切磋印证，修为 +45，全宗弟子历练 +40！"
+		"ev_heart_mirror":
+			if choice_idx == 0:
+				dao_heart = mini(100, dao_heart + 16); cultivation_qi += 35
+				msg = "直面心魔澄明如镜，道心 +16，修为 +35！"
+			else:
+				spirit_stones += 110; add_item("wolf_fang", 1)
+				msg = "震碎幻镜获灵石 +110，妖狼利齿 ×1！"
+		"ev_young_beast":
+			if choice_idx == 0 and spirit_stones >= 50:
+				spirit_stones -= 50; reputation += 5; dao_heart = mini(100, dao_heart + 12)
+				msg = "救治灵禽声望远扬，声望 +5，道心 +12！"
+			else:
+				cultivation_qi += 40; add_item("spirit_herb", 1)
+				msg = "灵禽衔草相谢，修为 +40，九叶灵草 ×1！"
+	chronicle.append("[奇遇] " + msg)
+	state_changed.emit()
+	return msg
 
 func format_calendar() -> String:
 	var h := int(day_minutes / 60) % 24
@@ -778,7 +1023,8 @@ func save_to_slot(slot: int) -> bool:
 		"equipped": equipped, "artifact_refine": artifact_refine,
 		"inventory": inventory, "squads": squads,
 		"world_pos": [world_pos.x, world_pos.y], "world_wave": world_wave,
-		"quests": quests, "bounties": bounties, "controlled_veins": controlled_veins
+		"quests": quests, "bounties": bounties, "controlled_veins": controlled_veins,
+		"sect_halls": sect_halls, "tribulation_pity": tribulation_pity
 	}
 	var f := FileAccess.open(SAVE_PATH_FMT % slot, FileAccess.WRITE)
 	if f == null:
@@ -861,5 +1107,7 @@ func load_from_slot(slot: int) -> bool:
 	for b in d.get("bounties", []):
 		bounties.append(b)
 	controlled_veins = d.get("controlled_veins", {"luoxia_vein": {"claimed": false, "stored_stones": 0, "stored_qi": 0}})
+	sect_halls = d.get("sect_halls", {"spirit_array": 1, "alchemy_pavilion": 1, "preach_hall": 1, "sword_tomb": 1})
+	tribulation_pity = int(d.get("tribulation_pity", 0))
 	state_changed.emit()
 	return true

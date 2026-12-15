@@ -20,67 +20,51 @@ func _init() -> void:
 	# 1. 主菜单
 	await _snap("01_title.png")
 
-	# 2. 3步问道玉简
-	main_scene.show_creation()
-	await _snap("02_creation.png")
-
-	# 3. 九州大地图
+	# 2. 九州大地图
 	main_scene.show_world_map(false)
 	await _snap("03_world_map.png")
 
-	# 4. 浮云山门炼丹房
+	# 3. 浮云山门四堂建设
 	var world: Control = main_scene._current_view
-	world._open_settlement(gs.settlements[0], "alchemy")
-	await _snap("04_sect_hall.png")
+	world._open_settlement(gs.settlements[0], "halls")
+	await _snap("04_sect_halls.png")
 	for c in world._modal_layer.get_children():
 		c.queue_free()
 
-	# 5. 御敌遭遇战书
-	world._trigger_encounter(gs.world_enemies[1])
-	await _snap("05_encounter.png")
+	# 4. 九州奇遇玉简弹窗
+	world._trigger_world_event(0)
+	await _snap("05_world_event.png")
 	for c in world._modal_layer.get_children():
 		c.queue_free()
 
-	# 6. 本命法宝与乾坤袋 (5大法位)
+	# 5. 大境界天劫渡劫仪式弹窗
+	gs.realm_idx = 2
+	gs.cultivation_qi = 260
+	gs.add_item("trib_pill", 1)
 	var modal_res: GDScript = load("res://scripts/ui/manage_modals.gd")
-	var m_items: Control = Control.new()
-	m_items.set_script(modal_res)
-	m_items.open_tab("items")
-	world._modal_layer.add_child(m_items)
-	await _snap("06_modal_items.png")
-	m_items.queue_free()
-
-	# 7. 破境台与四大道脉功法
 	var m_spells: Control = Control.new()
 	m_spells.set_script(modal_res)
 	m_spells.open_tab("spells")
 	world._modal_layer.add_child(m_spells)
-	await _snap("07_modal_spells.png")
+	await create_timer(0.3).timeout
+	m_spells._open_tribulation_modal()
+	await _snap("07_tribulation.png")
 	m_spells.queue_free()
 
-	# 8. 宗门五阶晋升星图
-	var m_sect: Control = Control.new()
-	m_sect.set_script(modal_res)
-	m_sect.open_tab("sect")
-	m_sect._sect_tree_mode = true
-	world._modal_layer.add_child(m_sect)
-	await _snap("08_modal_sect_tree.png")
-	m_sect.queue_free()
-
-	# 9. 实时斗法战场（古阵+宗门灵力池+神通）
-	main_scene.show_battle(gs.world_enemies[3])
+	# 6. 实时斗法战场（对阵上古剑傀儡阵 + 释放掌门本命绝技）
+	main_scene.show_battle(gs.world_enemies[4])
 	await create_timer(0.5).timeout
 	var battle: Control = main_scene._current_view
-	battle._apply_formation("qinglian")
+	battle._apply_formation("pojun")
 	battle._set_phase("combat")
 	battle._mana = 100.0
-	for _k in range(40):
+	for _k in range(36):
 		await process_frame
+	battle._cast_leader_skill()
 	battle._cast_edict("turtle")
-	battle._cast_edict("rain")
-	for _k in range(8):
+	for _k in range(4):
 		await process_frame
-	await _snap("09_battle_combat.png")
+	await _snap("09_battle_golem.png")
 
 	print("AUDIT_CAPTURE_DONE")
 	quit()
