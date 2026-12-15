@@ -132,6 +132,14 @@ func _init() -> void:
 	img_cin.save_png(OUT_DIR + "/18_battle_cinematic.png")
 	print("CAPTURED:18_battle_cinematic.png")
 
+	# 12b. v1.7.0 左侧弟子栏收起态 + 底部技能长按详情浮卡
+	tbattle._toggle_squad_drawer()
+	tbattle._show_skill_detail("rain")
+	await process_frame
+	await _snap("26_battle_skill_detail_collapsed.png")
+	tbattle._hide_skill_detail()
+	tbattle._toggle_squad_drawer()
+
 	# 13. v1.3.0 开宗序章《浮云残灯》剧场
 	main_scene.show_world_map(false)
 	await create_timer(0.3).timeout

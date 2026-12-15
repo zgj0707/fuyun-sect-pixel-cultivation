@@ -20,6 +20,7 @@
 - **城池立绘、御风入城与立即灵阵传送**：浮云山门、青云坊市、落霞灵脉、霜华仙城均配备独立像素化城池实景场景地图；点击远方城池可选择「御风步行前往（抵达自动入城）」或「灵阵传送（消耗 50 灵石立即直达城内）」。
 - **独立城内场景地图、建筑地标与右侧快捷导航**：入城后切换为独立城池实景地图（`CityScreen`），城内收徒堂、炼丹阁、宗门建设、护山灵泉、珍宝阁、灵材行、除魔悬赏榜、上古泉眼均以可交互建筑地标形式标注于实景之上，并在屏幕右侧常驻「城内快捷导航」栏与「出城返回九州」入口。
 - **专属状态图标与完整中文规范**：为灵石、弟子、道心、修为、气血、灵力、妖煞配备 40 色水墨像素专属图标，大地图与战场 HUD 及神通按键均附挂图标并采用完整规范中文（杜绝随意缩写）。
+- **战场技能图标下置、长按详情与左侧可收起弟子栏**：将万剑齐发、玄龟固阵、五行天雷、掌门绝技与红颜同心援护 5 大技能统一配备 32×32 水墨像素专属图标迁移至屏幕底部居中排布，支持长按 `0.35s` 弹出战法详情浮卡（缺灵力或冷却中亦可查阅）；左侧弟子气血栏支持一键收起/展开简化，释放更大战场视野。
 - **四季灵候、每日波动行情与独立刷怪生态**：大地图实时轮转春夏秋冬四季灵候；青云坊市与霜华仙城每日换日刷新灵材收购行情（紧俏高价/充裕低价/平价）；各妖修敌群拥有独立复活计时器。
 - **三阶段红颜养成与 160px 精致立绘**：全角色立绘升格至 160px 像素精细度；红颜解锁大幅提高门槛并新增「初遇相识剧情 -> 高门槛正式结缘 -> 同心大典觉醒盛装立绘」三阶段体验，支持初识常服与道侣盛装自由切换。
 - **镇妖古塔深化**：新增「凡劫 / 灵劫 / 天劫」三档难度切换、塔内「妖商秘阁」商店（以塔内灵石购买赐福、镇妖弱化符或疗伤）以及同流派赐福羁绊共鸣（剑魄共鸣 / 金身护塔 / 阵符同辉）。
@@ -64,3 +65,4 @@ Godot_v4.7.2-stable_win64_console.exe --path godot_project --script res://script
 | ![开宗序章剧场](docs/audit_screens/16_story_prologue.png) | ![红颜仙缘抉择](docs/audit_screens/17_story_beauty.png) | ![运镜炫光绝技](docs/audit_screens/18_battle_cinematic.png) |
 | ![城池步行与灵阵传送](docs/audit_screens/19_city_travel_confirm.png) | ![青云坊市与每日行情](docs/audit_screens/20_city_qingyun_market.png) | ![红颜盛装觉醒](docs/audit_screens/22_beauty_bonded.png) |
 | ![浮云山门城内场景](docs/audit_screens/23_city_scene_fuyun.png) | ![青云坊市城内场景](docs/audit_screens/24_city_scene_qingyun.png) | ![城内灵材行行情](docs/audit_screens/25_city_market_modal.png) |
+| ![战斗底部技能与左侧弟子栏](docs/audit_screens/15_tower_battle.png) | ![长按技能详情与收起弟子栏](docs/audit_screens/26_battle_skill_detail_collapsed.png) | ![统一宗门设置中心](docs/audit_screens/21_settings_hub.png) |

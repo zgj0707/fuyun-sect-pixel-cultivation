@@ -29,15 +29,27 @@ var _deploy_panel: PanelContainer
 var _array_desc_lbl: Label
 var _start_btn: Button
 var _bottom_orders: HBoxContainer
-var _squad_cards_row: HBoxContainer
-var _edict_panel: PanelContainer
-var _edict_toggle_btn: Button
+var _squad_drawer_panel: PanelContainer
+var _squad_toggle_btn: Button
+var _squad_scroll: ScrollContainer
+var _squad_cards_row: VBoxContainer
+var _squad_mini_lbl: Label
+var _squad_collapsed: bool = false
+var _skill_bar_panel: PanelContainer
+var _skill_detail_panel: PanelContainer
+var _detail_icon: TextureRect
+var _detail_title: Label
+var _detail_cost: Label
+var _detail_desc: Label
 var _leader_skill_btn: Button
 var _beauty_skill_btn: Button
 var _stance_box: VBoxContainer
 var _combat_array_box: VBoxContainer
 var _combat_arr_btns: Dictionary = {}
 var _edict_btns: Dictionary = {}
+var _hold_skill_id: String = ""
+var _hold_skill_time: float = 0.0
+var _hold_detail_shown: bool = false
 
 var _selected_squad_id: String = "all"
 var _paused: bool = false
@@ -110,8 +122,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_TAB:
 				var idx := _squad_order_keys.find(_selected_squad_id)
 				var next_id := _squad_order_keys[(idx + 1) % _squad_order_keys.size()]
-				_selected_squad_id = next_id
-				_canvas.selected_squad_tag = next_id
+				_select_squad(next_id)
 				_push_log("切换统御：%s" % ("全军" if next_id == "all" else GameState.UNIT_DEFS[next_id].name))
 
 func _make_unit_dict(id: String, uid: String, u_name: String, team: String, is_leader: bool,
@@ -323,8 +334,8 @@ func _build_hud() -> void:
 	tr_row.add_child(_spd_btn)
 
 	var log_bg := PanelContainer.new()
-	log_bg.position = Vector2(14, 12)
-	log_bg.size = Vector2(304, 106)
+	log_bg.position = Vector2(14, 10)
+	log_bg.size = Vector2(256, 92)
 	InkTheme.apply_ink_panel(log_bg, 8.0)
 	add_child(log_bg)
 	_log_lbl = Label.new()
@@ -406,10 +417,10 @@ func _build_hud() -> void:
 
 	# 右侧三姿态面板（统一右缘对齐 x=1256，留 24px 安全边距）
 	_stance_box = VBoxContainer.new()
-	_stance_box.position = Vector2(1144, 110)
+	_stance_box.position = Vector2(1144, 114)
 	_stance_box.add_theme_constant_override("separation", 5)
 	add_child(_stance_box)
-	for st in [["突进", "engage"], ["固守", "hold"], ["游斗", "volley"]]:
+	for st in [["御敌突进", "engage"], ["结阵固守", "hold"], ["御剑游斗", "volley"]]:
 		var stb := Button.new()
 		stb.text = st[0]
 		stb.custom_minimum_size = Vector2(112, 42)
@@ -419,42 +430,73 @@ func _build_hud() -> void:
 		_stance_box.add_child(stb)
 	_highlight_stance_btn("engage")
 
-	# 掌门本命绝技独立金框按钮 (F)
-	_leader_skill_btn = Button.new()
-	_leader_skill_btn.position = Vector2(1070, 260)
-	_leader_skill_btn.custom_minimum_size = Vector2(186, 40)
-	InkTheme.apply_button_variant(_leader_skill_btn, "gold")
-	InkTheme.bind_button_juice(_leader_skill_btn)
-	_leader_skill_btn.pressed.connect(_cast_leader_skill)
-	add_child(_leader_skill_btn)
-
-	# 红颜同心援护技独立青玉按钮 (G)
-	_beauty_skill_btn = Button.new()
-	_beauty_skill_btn.position = Vector2(1070, 306)
-	_beauty_skill_btn.custom_minimum_size = Vector2(186, 40)
-	InkTheme.apply_button_variant(_beauty_skill_btn, "primary")
-	InkTheme.bind_button_juice(_beauty_skill_btn)
-	_beauty_skill_btn.pressed.connect(_cast_beauty_skill)
-	add_child(_beauty_skill_btn)
-
 	# 战中快捷一键变阵面板（左上日志框下方）
 	_combat_array_box = VBoxContainer.new()
-	_combat_array_box.position = Vector2(14, 126)
+	_combat_array_box.position = Vector2(14, 108)
 	_combat_array_box.add_theme_constant_override("separation", 4)
 	add_child(_combat_array_box)
 	for aid in ["xuangui", "qinglian", "bagua", "wuxing", "pojun"]:
 		var adef: Dictionary = GameState.ARRAY_DEFS[aid]
 		var ab := Button.new()
 		ab.text = str(adef.short)
-		ab.custom_minimum_size = Vector2(96, 32)
+		ab.custom_minimum_size = Vector2(104, 32)
 		ab.add_theme_font_size_override("font_size", 12)
 		InkTheme.bind_button_juice(ab)
 		ab.pressed.connect(_apply_formation.bind(aid))
 		_combat_arr_btns[aid] = ab
 		_combat_array_box.add_child(ab)
 
+	# 屏幕左侧可简化收起的弟子气血栏
+	_squad_drawer_panel = PanelContainer.new()
+	_squad_drawer_panel.position = Vector2(14, 294)
+	_squad_drawer_panel.size = Vector2(216, 316)
+	InkTheme.apply_ink_panel(_squad_drawer_panel, 8.0)
+	add_child(_squad_drawer_panel)
+	var sd_v := VBoxContainer.new()
+	sd_v.add_theme_constant_override("separation", 6)
+	_squad_drawer_panel.add_child(sd_v)
+
+	var sd_hdr := HBoxContainer.new()
+	sd_hdr.add_theme_constant_override("separation", 6)
+	sd_v.add_child(sd_hdr)
+	var sd_ico := TextureRect.new()
+	sd_ico.custom_minimum_size = Vector2(18, 18)
+	sd_ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	sd_ico.texture = PixelArtGen.get_icon_texture("disciple")
+	sd_hdr.add_child(sd_ico)
+	var sd_ttl := Label.new()
+	sd_ttl.text = "弟子气血"
+	sd_ttl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sd_ttl.add_theme_font_size_override("font_size", 13)
+	sd_ttl.add_theme_color_override("font_color", InkTheme.GOLD_BRIGHT)
+	sd_hdr.add_child(sd_ttl)
+	_squad_toggle_btn = Button.new()
+	_squad_toggle_btn.text = "收起 ◀"
+	_squad_toggle_btn.custom_minimum_size = Vector2(64, 26)
+	_squad_toggle_btn.add_theme_font_size_override("font_size", 11)
+	InkTheme.apply_button_variant(_squad_toggle_btn, "default")
+	InkTheme.bind_button_juice(_squad_toggle_btn)
+	_squad_toggle_btn.pressed.connect(_toggle_squad_drawer)
+	sd_hdr.add_child(_squad_toggle_btn)
+
+	_squad_mini_lbl = Label.new()
+	_squad_mini_lbl.visible = false
+	_squad_mini_lbl.add_theme_font_size_override("font_size", 12)
+	_squad_mini_lbl.add_theme_color_override("font_color", InkTheme.PAPER)
+	sd_v.add_child(_squad_mini_lbl)
+
+	_squad_scroll = ScrollContainer.new()
+	_squad_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_squad_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sd_v.add_child(_squad_scroll)
+	_squad_cards_row = VBoxContainer.new()
+	_squad_cards_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_squad_cards_row.add_theme_constant_override("separation", 6)
+	_squad_scroll.add_child(_squad_cards_row)
+	_rebuild_squad_cards()
+
 	_bottom_orders = HBoxContainer.new()
-	_bottom_orders.position = Vector2(410, 586)
+	_bottom_orders.position = Vector2(410, 566)
 	_bottom_orders.add_theme_constant_override("separation", 8)
 	add_child(_bottom_orders)
 	for ospec in [["御风急行", "rush"], ["结阵推进", "march"], ["护卫掌门", "guard"], ["全员撤离", "retreat"]]:
@@ -466,45 +508,75 @@ func _build_hud() -> void:
 		ob.pressed.connect(_issue_order.bind(ospec[1]))
 		_bottom_orders.add_child(ob)
 
-	_squad_cards_row = HBoxContainer.new()
-	_squad_cards_row.position = Vector2(240, 634)
-	_squad_cards_row.size = Vector2(800, 74)
-	_squad_cards_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	_squad_cards_row.add_theme_constant_override("separation", 10)
-	add_child(_squad_cards_row)
-	_rebuild_squad_cards()
+	# 屏幕底部统一 5 技能图标栏（支持短按施放、长按显示详情）
+	_skill_bar_panel = PanelContainer.new()
+	_skill_bar_panel.position = Vector2(210, 614)
+	_skill_bar_panel.size = Vector2(860, 94)
+	InkTheme.apply_ink_panel(_skill_bar_panel, 10.0)
+	add_child(_skill_bar_panel)
+	var sk_row := HBoxContainer.new()
+	sk_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	sk_row.add_theme_constant_override("separation", 10)
+	_skill_bar_panel.add_child(sk_row)
 
-	_edict_panel = PanelContainer.new()
-	_edict_panel.position = Vector2(1018, 340)
-	_edict_panel.size = Vector2(246, 186)
-	InkTheme.apply_ink_panel(_edict_panel, 10.0)
-	add_child(_edict_panel)
-	var ev := VBoxContainer.new()
-	ev.add_theme_constant_override("separation", 8)
-	_edict_panel.add_child(ev)
-	for espec in [
-		["万剑齐发 (Q) 消耗 35 灵力", "rain", "danger"],
-		["玄龟固阵 (W) 消耗 25 灵力", "turtle", "primary"],
-		["五行天雷 (E) 消耗 45 灵力", "five", "gold"]
+	for sspec in [
+		["rain", "skill_rain", "danger", "万剑齐发 (Q)\n消耗 35 灵力"],
+		["turtle", "skill_turtle", "primary", "玄龟固阵 (W)\n消耗 25 灵力"],
+		["five", "skill_thunder", "gold", "五行天雷 (E)\n消耗 45 灵力"],
+		["leader", "skill_leader", "gold", "青锋破月斩 (F)\n掌门绝技"],
+		["beauty", "skill_beauty", "primary", "红颜援护 (G)\n同心仙技"]
 	]:
-		var eb := Button.new()
-		eb.text = espec[0]
-		eb.icon = PixelArtGen.get_icon_texture("mana")
-		eb.custom_minimum_size = Vector2(222, 46)
-		InkTheme.apply_button_variant(eb, espec[2])
-		InkTheme.bind_button_juice(eb)
-		eb.pressed.connect(_cast_edict.bind(espec[1]))
-		_edict_btns[espec[1]] = eb
-		ev.add_child(eb)
+		var sid: String = sspec[0]
+		var sb := Button.new()
+		sb.text = sspec[3]
+		sb.icon = PixelArtGen.get_icon_texture(sspec[1])
+		sb.custom_minimum_size = Vector2(160, 74)
+		sb.add_theme_font_size_override("font_size", 12)
+		InkTheme.apply_button_variant(sb, sspec[2])
+		InkTheme.bind_button_juice(sb)
+		sb.button_down.connect(_on_skill_btn_down.bind(sid))
+		sb.button_up.connect(_on_skill_btn_up.bind(sid))
+		sb.mouse_exited.connect(_on_skill_btn_exit.bind(sid))
+		sk_row.add_child(sb)
+		if sid == "leader":
+			_leader_skill_btn = sb
+		elif sid == "beauty":
+			_beauty_skill_btn = sb
+		else:
+			_edict_btns[sid] = sb
 
-	_edict_toggle_btn = Button.new()
-	_edict_toggle_btn.text = "灵力神通 ▾"
-	_edict_toggle_btn.position = Vector2(1128, 536)
-	_edict_toggle_btn.custom_minimum_size = Vector2(128, 42)
-	InkTheme.apply_button_variant(_edict_toggle_btn, "gold")
-	InkTheme.bind_button_juice(_edict_toggle_btn)
-	_edict_toggle_btn.pressed.connect(func(): _edict_panel.visible = not _edict_panel.visible)
-	add_child(_edict_toggle_btn)
+	# 长按技能详情浮卡
+	_skill_detail_panel = PanelContainer.new()
+	_skill_detail_panel.position = Vector2(340, 424)
+	_skill_detail_panel.size = Vector2(600, 132)
+	_skill_detail_panel.visible = false
+	_skill_detail_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	InkTheme.apply_ink_panel(_skill_detail_panel, 12.0)
+	add_child(_skill_detail_panel)
+	var dt_h := HBoxContainer.new()
+	dt_h.add_theme_constant_override("separation", 12)
+	_skill_detail_panel.add_child(dt_h)
+	_detail_icon = TextureRect.new()
+	_detail_icon.custom_minimum_size = Vector2(56, 56)
+	_detail_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	dt_h.add_child(_detail_icon)
+	var dt_v := VBoxContainer.new()
+	dt_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	dt_v.add_theme_constant_override("separation", 4)
+	dt_h.add_child(dt_v)
+	_detail_title = Label.new()
+	_detail_title.add_theme_font_size_override("font_size", 17)
+	_detail_title.add_theme_color_override("font_color", InkTheme.GOLD_BRIGHT)
+	dt_v.add_child(_detail_title)
+	_detail_cost = Label.new()
+	_detail_cost.add_theme_font_size_override("font_size", 13)
+	_detail_cost.add_theme_color_override("font_color", Color("#9cdcf2"))
+	dt_v.add_child(_detail_cost)
+	_detail_desc = Label.new()
+	_detail_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_detail_desc.add_theme_font_size_override("font_size", 13)
+	_detail_desc.add_theme_color_override("font_color", InkTheme.PAPER)
+	dt_v.add_child(_detail_desc)
 
 func _toggle_pause() -> void:
 	_paused = not _paused
@@ -541,7 +613,8 @@ func _rebuild_squad_cards() -> void:
 
 	_all_squad_btn = Button.new()
 	_all_squad_btn.text = "统御全宗"
-	_all_squad_btn.custom_minimum_size = Vector2(100, 66)
+	_all_squad_btn.icon = PixelArtGen.get_icon_texture("disciple")
+	_all_squad_btn.custom_minimum_size = Vector2(0, 40)
 	InkTheme.bind_button_juice(_all_squad_btn)
 	_all_squad_btn.pressed.connect(func(): _select_squad("all"))
 	_squad_cards_row.add_child(_all_squad_btn)
@@ -551,13 +624,22 @@ func _rebuild_squad_cards() -> void:
 			continue
 		var uid: String = sq.unit_id
 		var card := Button.new()
-		card.custom_minimum_size = Vector2(154, 66)
+		card.icon = PixelArtGen.get_icon_texture("hp")
+		card.custom_minimum_size = Vector2(0, 48)
+		card.add_theme_font_size_override("font_size", 12)
 		InkTheme.bind_button_juice(card)
 		card.pressed.connect(func(): _select_squad(uid))
 		_squad_cards[uid] = card
 		_squad_cards_row.add_child(card)
 	_select_squad("all")
 	_update_hud_numbers(0.016)
+
+func _toggle_squad_drawer() -> void:
+	_squad_collapsed = not _squad_collapsed
+	_squad_scroll.visible = not _squad_collapsed
+	_squad_mini_lbl.visible = _squad_collapsed
+	_squad_toggle_btn.text = "展开 ▶" if _squad_collapsed else "收起 ◀"
+	_squad_drawer_panel.size = Vector2(184, 72) if _squad_collapsed else Vector2(216, 316)
 
 func _select_squad(uid: String) -> void:
 	_selected_squad_id = uid
@@ -581,12 +663,12 @@ func _set_phase(p: String) -> void:
 	_deploy_panel.visible = (p == "deploy")
 	_start_btn.visible = (p == "deploy")
 	_bottom_orders.visible = (p == "combat")
-	_edict_toggle_btn.visible = (p == "combat")
-	_edict_panel.visible = (p == "combat")
-	_leader_skill_btn.visible = (p == "combat")
-	_beauty_skill_btn.visible = (p == "combat")
+	_skill_bar_panel.visible = (p == "combat")
+	_squad_drawer_panel.visible = (p == "combat")
 	_stance_box.visible = (p == "combat")
 	_combat_array_box.visible = (p == "combat")
+	if p != "combat":
+		_hide_skill_detail()
 	var aname := str(GameState.ARRAY_DEFS.get(_active_array, {}).get("name", "古阵"))
 	var mod_id := str(_enemy_group.get("tower_mod", ""))
 	var mod_txt := ""
@@ -874,7 +956,85 @@ func _process(delta: float) -> void:
 			_step_combat(dt)
 	_update_edict_labels()
 	_update_hud_numbers(delta)
+	if _hold_skill_id != "" and not _hold_detail_shown:
+		_hold_skill_time += delta
+		if _hold_skill_time >= 0.35:
+			_hold_detail_shown = true
+			_show_skill_detail(_hold_skill_id)
 	_canvas.queue_redraw()
+
+func _on_skill_btn_down(sid: String) -> void:
+	_hold_skill_id = sid
+	_hold_skill_time = 0.0
+	_hold_detail_shown = false
+
+func _on_skill_btn_up(sid: String) -> void:
+	var was_shown := _hold_detail_shown
+	var was_id := _hold_skill_id
+	_hold_skill_id = ""
+	_hold_skill_time = 0.0
+	_hold_detail_shown = false
+	_hide_skill_detail()
+	if not was_shown and was_id == sid:
+		if sid in ["rain", "turtle", "five"]:
+			_cast_edict(sid)
+		elif sid == "leader":
+			_cast_leader_skill()
+		elif sid == "beauty":
+			_cast_beauty_skill()
+
+func _on_skill_btn_exit(sid: String) -> void:
+	if _hold_skill_id == sid:
+		_hold_skill_id = ""
+		_hold_skill_time = 0.0
+		_hold_detail_shown = false
+		_hide_skill_detail()
+
+func _show_skill_detail(sid: String) -> void:
+	var tb := GameState.get_tower_bonuses()
+	var cost_mult := 1.0 - float(tb.get("mana_cost_disc", 0.0))
+	var icon_key := "skill_rain"
+	var title_txt := ""
+	var cost_txt := ""
+	var desc_txt := ""
+	match sid:
+		"rain":
+			icon_key = "skill_rain"
+			title_txt = "万剑齐发 (快捷键 Q)"
+			cost_txt = "灵力消耗：%d   当前宗门灵力：%d / 100" % [int(round(35.0 * cost_mult)), int(_mana)]
+			desc_txt = "御剑召出八柄青霜飞剑贯穿敌阵，对大范围妖敌造成重创与击退效果。修习【万剑剑意】可大幅提高威力。（松开即关闭详情）"
+		"turtle":
+			icon_key = "skill_turtle"
+			title_txt = "玄龟固阵 (快捷键 W)"
+			cost_txt = "灵力消耗：%d   当前宗门灵力：%d / 100" % [int(round(25.0 * cost_mult)), int(_mana)]
+			desc_txt = "催动山门护阵玄龟灵印，为全军弟子恢复气血、施加护体灵盾并稳固道心。（松开即关闭详情）"
+		"five":
+			icon_key = "skill_thunder"
+			title_txt = "五行天雷 (快捷键 E)"
+			cost_txt = "灵力消耗：%d   当前宗门灵力：%d / 100" % [int(round(45.0 * cost_mult)), int(_mana)]
+			desc_txt = "引九霄紫雷降临敌方核心区域，附带定身麻痹与大范围雷火灼烧破防。（松开即关闭详情）"
+		"leader":
+			icon_key = "skill_leader"
+			var is_jade: bool = (GameState.equipped.get("weapon", "") == "jade_sword")
+			var sname := "碧霄贯虹剑" if is_jade else "青锋破月斩"
+			title_txt = "掌门绝技 %s (快捷键 F)" % sname
+			cost_txt = "无灵力消耗   冷却时间：%ds" % int(round(14.0 * (1.0 - float(tb.get("leader_boost", 0.0)))))
+			desc_txt = "掌门御剑跃斩敌阵最强者，附带横扫范围暴击剑气；装备【碧霄灵剑】后威力进一步飞升。（松开即关闭详情）"
+		"beauty":
+			icon_key = "skill_beauty"
+			var bdef := GameState.get_active_beauty_def()
+			title_txt = "红颜同心援护 %s (快捷键 G)" % str(bdef.skill_name)
+			cost_txt = "无灵力消耗   冷却时间：%ds   主护道：%s" % [int(round(18.0 * (1.0 - float(tb.get("beauty_boost", 0.0))))), str(bdef.name)]
+			desc_txt = "%s（松开即关闭详情）" % str(bdef.skill_desc)
+	_detail_icon.texture = PixelArtGen.get_icon_texture(icon_key)
+	_detail_title.text = title_txt
+	_detail_cost.text = cost_txt
+	_detail_desc.text = desc_txt
+	_skill_detail_panel.visible = true
+
+func _hide_skill_detail() -> void:
+	if _skill_detail_panel != null:
+		_skill_detail_panel.visible = false
 
 func _update_edict_labels() -> void:
 	var tb := GameState.get_tower_bonuses()
@@ -884,16 +1044,16 @@ func _update_edict_labels() -> void:
 		var btn: Button = _edict_btns[k]
 		var cost: float = float(specs[k][1])
 		var lack := int(ceil(cost - _mana))
-		btn.text = ("%s 消耗 %d 灵力" % [specs[k][0], int(round(cost))]) if lack <= 0 else ("%s 尚缺 %d 灵力" % [specs[k][0], lack])
-		btn.disabled = (_mana < cost)
+		btn.text = ("%s\n消耗 %d 灵力" % [specs[k][0], int(round(cost))]) if lack <= 0 else ("%s\n尚缺 %d 灵力" % [specs[k][0], lack])
+		btn.modulate = Color.WHITE if lack <= 0 else Color(0.62, 0.64, 0.68, 0.90)
 	if _leader_skill_btn != null:
 		var sname := "碧霄贯虹剑" if GameState.equipped.get("weapon", "") == "jade_sword" else "青锋破月斩"
-		_leader_skill_btn.text = ("%s(F) 无耗" % sname) if _leader_skill_cd <= 0.0 else ("%s 冷却%ds" % [sname, int(ceil(_leader_skill_cd))])
-		_leader_skill_btn.disabled = (_leader_skill_cd > 0.0)
+		_leader_skill_btn.text = ("%s (F)\n无消耗 可施放" % sname) if _leader_skill_cd <= 0.0 else ("%s (F)\n冷却 %d 秒" % [sname, int(ceil(_leader_skill_cd))])
+		_leader_skill_btn.modulate = Color.WHITE if _leader_skill_cd <= 0.0 else Color(0.62, 0.64, 0.68, 0.90)
 	if _beauty_skill_btn != null:
 		var bdef := GameState.get_active_beauty_def()
-		_beauty_skill_btn.text = ("%s(G) 援护" % bdef.skill_name) if _beauty_skill_cd <= 0.0 else ("%s 冷却%ds" % [bdef.skill_name, int(ceil(_beauty_skill_cd))])
-		_beauty_skill_btn.disabled = (_beauty_skill_cd > 0.0)
+		_beauty_skill_btn.text = ("%s (G)\n红颜同心援护" % bdef.skill_name) if _beauty_skill_cd <= 0.0 else ("%s (G)\n冷却 %d 秒" % [bdef.skill_name, int(ceil(_beauty_skill_cd))])
+		_beauty_skill_btn.modulate = Color.WHITE if _beauty_skill_cd <= 0.0 else Color(0.62, 0.64, 0.68, 0.90)
 
 func _get_alive_team(team: String) -> Array[Dictionary]:
 	var arr: Array[Dictionary] = []
@@ -1303,6 +1463,9 @@ func _update_hud_numbers(delta: float = 0.016) -> void:
 	_mana_lbl.text = "宗门灵力 %d / 100" % int(_mana)
 	_mana_bar.value = lerpf(_mana_bar.value, _mana, minf(1.0, delta * 10.0))
 
+	var sum_alive := 0
+	var sum_hp := 0.0
+	var sum_max := 0.0
 	for uid in _squad_cards:
 		var alive_n := 0
 		var total_hp := 0.0
@@ -1313,9 +1476,15 @@ func _update_hud_numbers(delta: float = 0.016) -> void:
 				if u.alive:
 					alive_n += 1
 					total_hp += float(u.hp)
+		sum_alive += alive_n
+		sum_hp += total_hp
+		sum_max += max_hp
 		var pct := int((total_hp / maxf(1.0, max_hp)) * 100.0)
 		var btn: Button = _squad_cards[uid]
 		btn.text = "%s %d名\n气血 %d%%" % [GameState.UNIT_DEFS[uid].name, alive_n, pct]
+	if _squad_mini_lbl != null:
+		var sum_pct := int((sum_hp / maxf(1.0, sum_max)) * 100.0)
+		_squad_mini_lbl.text = "全宗 %d名  总气血 %d%%" % [sum_alive, sum_pct]
 
 func _finish_battle(won: bool) -> void:
 	_set_phase("ended")

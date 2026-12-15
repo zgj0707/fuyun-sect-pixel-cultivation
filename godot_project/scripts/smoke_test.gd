@@ -2,6 +2,15 @@ extends SceneTree
 
 func _init() -> void:
 	await process_frame
+	var _backups: Dictionary = {}
+	for _bp in ["user://save_slot_1.json", "user://save_slot_2.json", "user://settings.json"]:
+		if FileAccess.file_exists(_bp):
+			var _rf := FileAccess.open(_bp, FileAccess.READ)
+			if _rf != null:
+				_backups[_bp] = _rf.get_as_text()
+				_rf.close()
+		else:
+			_backups[_bp] = null
 	var gs: Node = root.get_node("GameState")
 	var main_scene: Control = (load("res://scenes/main.tscn") as PackedScene).instantiate()
 	root.add_child(main_scene)
@@ -162,6 +171,16 @@ func _init() -> void:
 		assert(pgen.get_vfx_texture(vk) != null, "Missing VFX texture: " + vk)
 	battle._apply_formation("qinglian")
 	assert(battle._canvas.array_switch_timer > 0.0, "Formation switch animation not triggered")
+	for sk in ["icon_skill_rain", "icon_skill_turtle", "icon_skill_thunder", "icon_skill_leader", "icon_skill_beauty"]:
+		assert(pgen._load_pixel_png(sk) != null, "Missing skill icon: " + sk)
+	battle._toggle_squad_drawer()
+	assert(battle._squad_collapsed, "Squad drawer collapse failed")
+	battle._toggle_squad_drawer()
+	assert(not battle._squad_collapsed, "Squad drawer expand failed")
+	battle._show_skill_detail("rain")
+	assert(battle._skill_detail_panel.visible, "Skill detail popup not visible")
+	battle._hide_skill_detail()
+	assert(not battle._skill_detail_panel.visible, "Skill detail popup did not hide")
 
 	# 6. v1.5.0 统一设置、四季与市场行情验证
 	var ink: Node = root.get_node("InkTheme")
@@ -194,6 +213,16 @@ func _init() -> void:
 	city_qy._open_facility_modal("sell_market", "灵材行")
 	await process_frame
 	assert(city_qy._modal_layer.get_child_count() > 0, "City sell_market modal did not open")
+
+	for _bp in _backups:
+		if _backups[_bp] == null:
+			if FileAccess.file_exists(_bp):
+				DirAccess.remove_absolute(ProjectSettings.globalize_path(_bp))
+		else:
+			var _wf := FileAccess.open(_bp, FileAccess.WRITE)
+			if _wf != null:
+				_wf.store_string(str(_backups[_bp]))
+				_wf.close()
 
 	print("SMOKE_DEEP_PASS")
 	quit()

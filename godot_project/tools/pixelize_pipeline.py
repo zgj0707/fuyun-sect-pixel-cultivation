@@ -181,6 +181,8 @@ def main():
             process_character(f, dst, 32, 22)
         elif name.startswith("ui_"):
             continue
+        elif name.startswith("icon_skill_"):
+            process_character(f, dst, 32, 40)
         elif name.startswith("icon_"):
             process_character(f, dst, 24, 40)
         else:
