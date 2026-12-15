@@ -41,6 +41,7 @@ func get_cultivator_texture(role_key: String, _skin: Color = Color.WHITE, _hair:
 		"ancestor": "unit_ancestor",
 		"beast_wolf": "unit_wolf",
 		"beast_wyrm": "unit_wyrm",
+		"boss_tiger": "unit_tiger_boss",
 		"demon": "unit_demon",
 		"enemy_sect": "unit_enemy_sect",
 		"ancient_golem": "unit_golem",

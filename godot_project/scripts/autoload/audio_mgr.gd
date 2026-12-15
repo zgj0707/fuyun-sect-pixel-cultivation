@@ -128,6 +128,14 @@ func _build_all_sfx() -> void:
 	_streams["alchemy_done"] = _synth_arpeggio([659.25, 783.99, 1046.5], 0.30, 0.62)
 	# 17. 奇遇玉简清音 (280ms)
 	_streams["event_chime"] = _synth_arpeggio([587.33, 880.0, 1174.66], 0.28, 0.58)
+	# 18. 红颜同心援护琴音 (360ms)
+	_streams["beauty_chime"] = _synth_arpeggio([659.25, 783.99, 987.77, 1318.51], 0.36, 0.65)
+	# 19. 镇妖古塔开战古钟声 (440ms)
+	_streams["tower_gong"] = _synth_tone(0.44, func(t: float, _p: float) -> float:
+		var env := exp(-t * 4.8)
+		var g := sin(TAU * 130.81 * t) * 0.65 + sin(TAU * 261.63 * t) * 0.35 + sin(TAU * 392.0 * t) * 0.22
+		return g * env * 0.72
+	)
 
 func _synth_tone(duration: float, sample_fn: Callable) -> AudioStreamWAV:
 	var n := maxi(1, int(duration * SAMPLE_RATE))

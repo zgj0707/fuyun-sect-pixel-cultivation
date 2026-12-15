@@ -9,8 +9,8 @@ func _init() -> void:
 
 	# 0. AudioMgr 音效合成（含 v1.1.0 新增 3 种音效）
 	var am: Node = root.get_node("AudioMgr")
-	assert(am.get_sfx_count() >= 17, "AudioMgr sfx count mismatch")
-	for sfx_key in ["ui_click", "sword_slash", "hit_crit", "edict_rain", "boss_warn", "victory", "tribulation_thunder", "alchemy_done", "event_chime"]:
+	assert(am.get_sfx_count() >= 19, "AudioMgr sfx count mismatch")
+	for sfx_key in ["ui_click", "sword_slash", "hit_crit", "edict_rain", "boss_warn", "victory", "tribulation_thunder", "alchemy_done", "event_chime", "beauty_chime", "tower_gong"]:
 		assert(am.has_sfx(sfx_key), "Missing sfx: " + sfx_key)
 	am.play_sfx("ui_click")
 
@@ -47,7 +47,7 @@ func _init() -> void:
 	gs.realm_idx = 2
 	gs.cultivation_qi = 300
 	assert(gs.is_major_breakthrough(), "Realm 2->3 must be major tribulation")
-	var trib_res: Dictionary = gs.attempt_tribulation(true)
+	var trib_res: Dictionary = gs.attempt_tribulation("earth", true)
 	assert(trib_res.has("ok") and trib_res.has("rate"), "Tribulation return invalid")
 	var ev_msg: String = gs.resolve_world_event("ev_sword_stele", 0)
 	assert(ev_msg.length() > 4, "World event resolution failed")
@@ -61,7 +61,7 @@ func _init() -> void:
 	ev_dlg.queue_free()
 
 	var modal_res: GDScript = load("res://scripts/ui/manage_modals.gd")
-	for tab in ["items", "spells", "sect", "quests"]:
+	for tab in ["items", "spells", "sect", "beauty", "quests"]:
 		var m: Control = Control.new()
 		m.set_script(modal_res)
 		m.open_tab(tab)
@@ -69,8 +69,38 @@ func _init() -> void:
 		await process_frame
 		m.queue_free()
 
-	# 4. 对阵上古剑冢傀儡阵 + 掌门本命绝技(F) + 灵力神通
-	main_scene.show_battle(gs.world_enemies[4])
+	# 3b. 宗门传承 + 红颜双修 + 12节点技能树 + 镇妖古塔
+	var cands: Array = gs.roll_disciple_candidates()
+	assert(cands.size() == 3, "Disciple candidates roll failed")
+	var rec_msg: String = gs.recruit_lineage_disciple(cands[0], "leader")
+	assert(rec_msg.find("拜入") >= 0, "Recruit lineage disciple failed: " + rec_msg)
+	gs.cultivation_qi += 400
+	gs.spirit_stones += 800
+	var imp_msg: String = gs.impart_disciple(gs.lineage_disciples[0].id)
+	assert(imp_msg.find("传功成功") >= 0, "Impart disciple failed: " + imp_msg)
+
+	var un_b_msg: String = gs.unlock_beauty("yun_zhi")
+	assert(un_b_msg.find("红颜") >= 0, "Unlock beauty failed: " + un_b_msg)
+	var dual_msg: String = gs.dual_cultivate_beauty("su_qingli")
+	assert(dual_msg.find("双修") >= 0, "Dual cultivate failed: " + dual_msg)
+
+	gs.skill_points += 5
+	for _k in range(2):
+		assert(gs.upgrade_spell("sword_art"), "Upgrade sword_art failed")
+	assert(gs.get_path_points("剑道") >= 3, "Path points mismatch")
+	assert(gs.upgrade_spell("arrow_rain"), "Tier 2 spell unlock failed")
+	assert(gs.reset_spells().find("洗点") >= 0, "Spell reset failed")
+
+	var trun: Dictionary = gs.start_tower_run()
+	assert(bool(trun.get("active", false)), "Tower run start failed")
+	var bl_list: Array = gs.get_tower_blessing_choices(3, true)
+	assert(bl_list.size() == 3, "Tower blessing choices failed")
+	gs.apply_tower_blessing(bl_list[0].id)
+	var tower_eg: Dictionary = gs.build_tower_enemy_group(3, {"type": "boss", "mod_id": "thunder_domain"})
+	assert(tower_eg.role_key == "boss_tiger", "Floor 3 must spawn boss_tiger")
+
+	# 4. 塔内Boss战 + 掌门绝技(F) + 红颜同心援护(G) + 灵力神通
+	main_scene.show_battle(tower_eg, true)
 	await process_frame
 	var battle: Control = main_scene._current_view
 	battle._apply_formation("pojun")
@@ -78,15 +108,20 @@ func _init() -> void:
 	battle._set_stance("engage")
 	battle._cast_leader_skill()
 	assert(battle._leader_skill_cd > 0.0, "Leader skill cooldown not triggered")
+	battle._cast_beauty_skill()
+	assert(battle._beauty_skill_cd > 0.0, "Beauty skill cooldown not triggered")
 	battle._mana = 100.0
 	battle._cast_edict("rain")
 	battle._cast_edict("turtle")
 	battle._mana = 100.0
 	battle._cast_edict("five")
-	assert(battle._canvas.edict_fx.size() >= 4, "Edict & leader slash VFX missing")
+	assert(battle._canvas.edict_fx.size() >= 5, "Edict, leader & beauty VFX missing")
 	for _i in range(10):
 		battle._step_combat(0.1)
 		await process_frame
+
+	var fin_res: Dictionary = gs.finish_tower_run(true)
+	assert(int(fin_res.stones) > 0, "Tower finish payout failed")
 
 	print("SMOKE_DEEP_PASS")
 	quit()

@@ -173,7 +173,7 @@ def main():
             process_character(f, dst, 112, 28)
         elif name.startswith("map_"):
             process_character(f, dst, 64, 28)
-        elif name == "unit_wyrm":
+        elif name in ("unit_wyrm", "unit_tiger_boss"):
             process_character(f, dst, 64, 24)
         elif name.startswith("unit_"):
             process_character(f, dst, 32, 22)

@@ -26,6 +26,9 @@ var move_order_timer: float = 0.0
 var trauma: float = 0.0
 var _shake_t: float = 0.0
 var _dragging_deploy: bool = false
+var tower_mod: String = ""
+var flash_alpha: float = 0.0
+var flash_color: Color = Color.WHITE
 
 var _arena_tex: ImageTexture
 var _leaves: Array[Dictionary] = []
@@ -47,6 +50,8 @@ func _process(delta: float) -> void:
 	if trauma > 0.0:
 		trauma = maxf(0.0, trauma - 1.8 * delta)
 		_shake_t += delta * 34.0
+	if flash_alpha > 0.0:
+		flash_alpha = maxf(0.0, flash_alpha - 2.2 * delta)
 	move_order_timer = maxf(0.0, move_order_timer - delta)
 	for lf in _leaves:
 		lf.pos.x += lf.vx * delta
@@ -75,6 +80,16 @@ func _draw() -> void:
 		draw_texture_rect(_arena_tex, Rect2(0, 0, 1280, 720), false)
 	else:
 		draw_rect(Rect2(0, 0, 1280, 720), Color("#586860"))
+
+	if tower_mod != "":
+		var mod_tint := Color(0.18, 0.14, 0.28, 0.16)
+		match tower_mod:
+			"frost_mire": mod_tint = Color(0.14, 0.28, 0.36, 0.16)
+			"blood_mist": mod_tint = Color(0.32, 0.10, 0.12, 0.16)
+			"sword_echo": mod_tint = Color(0.32, 0.26, 0.12, 0.14)
+			"spirit_surge": mod_tint = Color(0.12, 0.28, 0.24, 0.14)
+			"iron_seal": mod_tint = Color(0.20, 0.18, 0.15, 0.16)
+		draw_rect(Rect2(0, 0, 1280, 720), mod_tint)
 
 	# 微风竹叶
 	for lf in _leaves:
@@ -173,6 +188,10 @@ func _draw() -> void:
 				draw_rect(Rect2(bx, by, bw * trail_ratio, 5), Color("#f5efe2", 0.92))
 			var bc := InkTheme.CINNABAR if u.team == "enemy" else (InkTheme.GOLD if is_leader else InkTheme.JADE_LIGHT)
 			draw_rect(Rect2(bx, by, bw * hp_ratio, 5), bc)
+			var sh_hp: float = float(u.get("shield_hp", 0.0))
+			if sh_hp > 0.0:
+				var sh_ratio := clampf(sh_hp / max_hp, 0.0, 1.0)
+				draw_rect(Rect2(bx, by - 3.0, bw * sh_ratio, 2.5), Color("#9ce8ff"))
 
 	# 近战水墨斩击弧光
 	for sl in slashes:
@@ -224,6 +243,14 @@ func _draw() -> void:
 			draw_arc(ef.pos, 82.0, -p * 4.0, -p * 4.0 + TAU * 0.85, 20, Color("#e85d46", 0.7 * fade), 2.4)
 		elif ef.kind == "rain":
 			draw_rect(Rect2(0, 0, 1280, 720), Color(0.06, 0.09, 0.12, 0.18 * fade))
+		elif ef.kind == "beauty_aura":
+			var bcol: Color = ef.get("color", Color("#9cdcf2"))
+			draw_rect(Rect2(0, 0, 1280, 720), Color(bcol, 0.14 * fade))
+			draw_arc(ef.pos, 70.0 + p * 280.0, p * 2.0, p * 2.0 + TAU, 24, Color(bcol, 0.85 * fade), 4.0)
+			draw_arc(ef.pos, 40.0 + p * 180.0, -p * 3.0, -p * 3.0 + TAU, 8, Color(InkTheme.GOLD_BRIGHT, 0.82 * fade), 2.8)
+			for i in range(8):
+				var ang := float(i) * (TAU / 8.0) + p * 1.4
+				draw_line(ef.pos + Vector2(cos(ang), sin(ang)) * 32.0, ef.pos + Vector2(cos(ang), sin(ang)) * (110.0 + p * 190.0), Color(bcol, 0.75 * fade), 2.5)
 		elif ef.kind == "leader_slash":
 			var st: Vector2 = ef.get("start", ef.pos - Vector2(120, 0))
 			var en: Vector2 = ef.pos
@@ -248,5 +275,8 @@ func _draw() -> void:
 		for off in [Vector2(-1.5, 0), Vector2(1.5, 0), Vector2(0, -1.5), Vector2(0, 1.5), Vector2(-1, -1), Vector2(1, 1)]:
 			draw_string(font, ft.pos + off, ft.text, HORIZONTAL_ALIGNMENT_CENTER, -1, fsz, oc)
 		draw_string(font, ft.pos, ft.text, HORIZONTAL_ALIGNMENT_CENTER, -1, fsz, c)
+
+	if flash_alpha > 0.005:
+		draw_rect(Rect2(0, 0, 1280, 720), Color(flash_color, flash_alpha))
 
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

@@ -3,6 +3,7 @@ extends Control
 
 signal back_to_title
 signal enter_battle(enemy_group: Dictionary)
+signal enter_tower
 
 const EncounterDialogScript = preload("res://scripts/ui/encounter_dialog.gd")
 const ManageModalsScript = preload("res://scripts/ui/manage_modals.gd")
@@ -285,26 +286,40 @@ func _build_hud() -> void:
 	_log_lbl.text = "左键空地御风行军，点击山门炼丹收徒、坊市购宝领赏、灵脉设阵聚灵"
 	_log_panel.add_child(_log_lbl)
 
-	# 左下角 4 大核心玉简入口：法宝 / 功法 / 宗门 / 仙途
+	# 左下角 5 大核心玉简入口 + 镇妖古塔入口
 	var bot_left := HBoxContainer.new()
 	bot_left.position = Vector2(14, 646)
-	bot_left.add_theme_constant_override("separation", 8)
+	bot_left.add_theme_constant_override("separation", 6)
 	add_child(bot_left)
 
 	for spec in [
 		["法宝", "items", "sword"],
 		["功法", "spells", "lotus"],
 		["宗门", "sect", "array"],
+		["红颜", "beauty", "beauty"],
 		["仙途", "quests", "talisman"]
 	]:
 		var b := Button.new()
 		b.text = spec[0]
 		b.icon = PixelArtGen.get_icon_texture(spec[2])
-		b.custom_minimum_size = Vector2(104, 56)
-		b.add_theme_font_size_override("font_size", 16)
+		b.custom_minimum_size = Vector2(96, 56)
+		b.add_theme_font_size_override("font_size", 15)
 		InkTheme.bind_button_juice(b)
 		b.pressed.connect(_open_manage_modal.bind(spec[1]))
 		bot_left.add_child(b)
+
+	var tower_btn := Button.new()
+	tower_btn.text = "镇妖古塔"
+	tower_btn.icon = PixelArtGen.get_icon_texture("tower")
+	tower_btn.custom_minimum_size = Vector2(144, 56)
+	tower_btn.add_theme_font_size_override("font_size", 15)
+	InkTheme.apply_button_variant(tower_btn, "gold")
+	InkTheme.bind_button_juice(tower_btn)
+	tower_btn.pressed.connect(func():
+		GameState.world_paused = true
+		enter_tower.emit()
+	)
+	bot_left.add_child(tower_btn)
 
 	# 右下角紧凑时辰控制条
 	var bot_right := HBoxContainer.new()

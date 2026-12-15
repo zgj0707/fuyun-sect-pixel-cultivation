@@ -5,6 +5,7 @@ const TitleScreenScript = preload("res://scripts/ui/title_screen.gd")
 const CreationScreenScript = preload("res://scripts/ui/creation_screen.gd")
 const WorldMapScreenScript = preload("res://scripts/world/world_map_screen.gd")
 const BattleScreenScript = preload("res://scripts/battle/battle_screen.gd")
+const TowerScreenScript = preload("res://scripts/ui/tower_screen.gd")
 const LoadingOverlayScript = preload("res://scripts/ui/loading_overlay.gd")
 
 var _current_view: Control = null
@@ -46,13 +47,23 @@ func show_world_map(with_loading: bool = false) -> void:
 		ov.show_loading("bg_loading_map", "展开九州行军图", "正在凝聚神识，推演灵脉与宗门动态……", 0.55)
 	_swap_view(WorldMapScreenScript, Callable(), func(v: Control) -> void:
 		v.back_to_title.connect(show_title)
-		v.enter_battle.connect(show_battle)
+		v.enter_battle.connect(func(eg: Dictionary): show_battle(eg, false))
+		v.enter_tower.connect(func(): show_tower(false, true))
 	)
 	for c in get_children():
 		if c.get_script() == LoadingOverlayScript:
 			c.move_to_front()
 
-func show_battle(enemy_group: Dictionary) -> void:
+func show_tower(returning_from_battle: bool = false, battle_won: bool = true) -> void:
+	_swap_view(
+		TowerScreenScript,
+		func(v: Control) -> void: v.setup_return(returning_from_battle, battle_won),
+		func(v: Control) -> void:
+			v.back_to_world.connect(func(): show_world_map(false))
+			v.enter_tower_battle.connect(func(eg: Dictionary): show_battle(eg, true))
+	)
+
+func show_battle(enemy_group: Dictionary, from_tower: bool = false) -> void:
 	var ov := Control.new()
 	ov.set_script(LoadingOverlayScript)
 	add_child(ov)
@@ -60,7 +71,13 @@ func show_battle(enemy_group: Dictionary) -> void:
 	_swap_view(
 		BattleScreenScript,
 		func(v: Control) -> void: v.setup_encounter(enemy_group),
-		func(v: Control) -> void: v.battle_finished.connect(func(): show_world_map(false))
+		func(v: Control) -> void:
+			v.battle_finished.connect(func():
+				if from_tower:
+					show_tower(true, GameState.last_battle_won)
+				else:
+					show_world_map(false)
+			)
 	)
 	for c in get_children():
 		if c.get_script() == LoadingOverlayScript:

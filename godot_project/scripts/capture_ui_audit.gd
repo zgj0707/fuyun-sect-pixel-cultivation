@@ -66,5 +66,58 @@ func _init() -> void:
 		await process_frame
 	await _snap("09_battle_golem.png")
 
+	# 7. v1.2.0 宗门师徒谱系树
+	main_scene.show_world_map(false)
+	await create_timer(0.3).timeout
+	var world2: Control = main_scene._current_view
+	var m_sect: Control = Control.new()
+	m_sect.set_script(modal_res)
+	m_sect.open_tab("sect")
+	world2._modal_layer.add_child(m_sect)
+	await _snap("10_sect_lineage.png")
+	m_sect.queue_free()
+
+	# 8. v1.2.0 红颜阁（苏清璃立绘与双修互动）
+	var m_bty: Control = Control.new()
+	m_bty.set_script(modal_res)
+	m_bty.open_tab("beauty")
+	world2._modal_layer.add_child(m_bty)
+	await _snap("11_beauty_hall.png")
+	m_bty.queue_free()
+
+	# 9. v1.2.0 四大道脉 12 节点悟道盘
+	gs.skill_points = 5
+	gs.cultivation_qi = 400
+	gs.upgrade_spell("sword_art")
+	gs.upgrade_spell("sword_art")
+	var m_sp2: Control = Control.new()
+	m_sp2.set_script(modal_res)
+	m_sp2.open_tab("spells")
+	world2._modal_layer.add_child(m_sp2)
+	await _snap("12_skill_tree.png")
+	m_sp2.queue_free()
+
+	# 10. v1.2.0 镇妖古塔分支节点图 + 天道赐福三选一
+	main_scene.show_tower(false, true)
+	await _snap("13_tower_map.png")
+	var twr: Control = main_scene._current_view
+	twr._open_blessing_modal(true)
+	await _snap("14_tower_blessing.png")
+
+	# 11. v1.2.0 镇妖古塔三层赤炎妖虎 Boss 战 + 红颜同心援护(G)
+	var t_eg: Dictionary = gs.build_tower_enemy_group(3, {"type": "boss", "mod_id": "thunder_domain"})
+	main_scene.show_battle(t_eg, true)
+	await create_timer(0.5).timeout
+	var tbattle: Control = main_scene._current_view
+	tbattle._apply_formation("qinglian")
+	tbattle._set_phase("combat")
+	tbattle._mana = 100.0
+	for _k in range(28):
+		await process_frame
+	tbattle._cast_beauty_skill()
+	for _k in range(4):
+		await process_frame
+	await _snap("15_tower_battle.png")
+
 	print("AUDIT_CAPTURE_DONE")
 	quit()

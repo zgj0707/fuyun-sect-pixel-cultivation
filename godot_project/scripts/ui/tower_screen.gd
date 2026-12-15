@@ -1,0 +1,492 @@
+extends Control
+## 镇妖古塔 (Rogue 爬塔)：9 层 3 重天分支节点、6 种战场环境法则、三选一天道赐福、塔外资源反哺
+
+signal back_to_world
+signal enter_tower_battle(enemy_group: Dictionary)
+
+var _top_lbl: Label
+var _status_lbl: Label
+var _nodes_box: HBoxContainer
+var _blessings_lbl: Label
+var _modal_layer: Control
+var _returning_from_battle: bool = false
+var _battle_won: bool = true
+
+func setup_return(from_battle: bool, won: bool) -> void:
+	_returning_from_battle = from_battle
+	_battle_won = won
+
+func _ready() -> void:
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+	if GameState.active_tower_run.is_empty() or not bool(GameState.active_tower_run.get("active", false)):
+		GameState.start_tower_run()
+
+	var bg := TextureRect.new()
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	bg.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	bg.texture = PixelArtGen.get_bg_texture("bg_loading_battle")
+	add_child(bg)
+
+	var dim := ColorRect.new()
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.color = Color(0.05, 0.07, 0.10, 0.72)
+	add_child(dim)
+
+	var root_v := VBoxContainer.new()
+	root_v.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root_v.offset_left = 44
+	root_v.offset_top = 28
+	root_v.offset_right = -44
+	root_v.offset_bottom = -28
+	root_v.add_theme_constant_override("separation", 14)
+	add_child(root_v)
+
+	# 顶部状态条
+	var top_p := PanelContainer.new()
+	InkTheme.apply_ink_panel(top_p, 12.0)
+	root_v.add_child(top_p)
+	var th := HBoxContainer.new()
+	th.add_theme_constant_override("separation", 12)
+	top_p.add_child(th)
+
+	var t_ico := TextureRect.new()
+	t_ico.custom_minimum_size = Vector2(36, 36)
+	t_ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	t_ico.texture = PixelArtGen.get_icon_texture("tower")
+	th.add_child(t_ico)
+
+	_top_lbl = Label.new()
+	_top_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_top_lbl.add_theme_font_size_override("font_size", 18)
+	_top_lbl.add_theme_color_override("font_color", InkTheme.GOLD_BRIGHT)
+	th.add_child(_top_lbl)
+
+	var retreat_btn := Button.new()
+	retreat_btn.text = "携宝撤离古塔"
+	retreat_btn.custom_minimum_size = Vector2(150, 40)
+	InkTheme.apply_button_variant(retreat_btn, "gold")
+	InkTheme.bind_button_juice(retreat_btn)
+	retreat_btn.pressed.connect(func(): _show_summary_modal(false))
+	th.add_child(retreat_btn)
+
+	# 提示与状态区
+	_status_lbl = Label.new()
+	_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_status_lbl.add_theme_font_size_override("font_size", 16)
+	_status_lbl.add_theme_color_override("font_color", InkTheme.PAPER)
+	root_v.add_child(_status_lbl)
+
+	# 中央分支节点区
+	_nodes_box = HBoxContainer.new()
+	_nodes_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_nodes_box.add_theme_constant_override("separation", 18)
+	root_v.add_child(_nodes_box)
+
+	# 底部赐福与战利品预览栏
+	var bot_p := PanelContainer.new()
+	InkTheme.apply_ink_panel(bot_p, 10.0)
+	root_v.add_child(bot_p)
+	_blessings_lbl = Label.new()
+	_blessings_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_blessings_lbl.add_theme_font_size_override("font_size", 14)
+	_blessings_lbl.add_theme_color_override("font_color", InkTheme.PAPER)
+	bot_p.add_child(_blessings_lbl)
+
+	_modal_layer = Control.new()
+	_modal_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_modal_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_modal_layer)
+
+	_refresh_view()
+
+	if _returning_from_battle:
+		if not _battle_won:
+			_show_summary_modal(false)
+		else:
+			var cur_f: int = int(GameState.active_tower_run.get("floor", 1))
+			if cur_f >= int(GameState.active_tower_run.get("max_floor", 9)):
+				_show_summary_modal(true)
+			elif bool(GameState.active_tower_run.get("pending_blessing", false)):
+				_open_blessing_modal(bool(GameState.active_tower_run.get("pending_rare", false)))
+
+func _get_realm_tier_name(floor_num: int) -> String:
+	if floor_num <= 3:
+		return "一重天 妖兽外域"
+	elif floor_num <= 6:
+		return "二重天 九幽剑冢"
+	return "三重天 太古魔殿"
+
+func _refresh_view() -> void:
+	var run := GameState.active_tower_run
+	var floor_num: int = int(run.get("floor", 1))
+	var max_f: int = int(run.get("max_floor", 9))
+	_top_lbl.text = "镇妖古塔 第 %d / %d 层  %s  道心 %d  历史最高 %d 层" % [
+		floor_num, max_f, _get_realm_tier_name(floor_num), GameState.dao_heart, GameState.tower_best_floor
+	]
+	_status_lbl.text = "择一节点破关前行，每层法则迥异，战后可获三选一天道赐福"
+
+	for c in _nodes_box.get_children():
+		c.queue_free()
+
+	var floors: Array = run.get("floors", [])
+	if floor_num - 1 >= 0 and floor_num - 1 < floors.size():
+		var fdata: Dictionary = floors[floor_num - 1]
+		var nodes: Array = fdata.get("nodes", [])
+		for nd in nodes:
+			_nodes_box.add_child(_build_node_card(floor_num, nd))
+
+	var b_names: Array[String] = []
+	for bid in run.get("blessings", []):
+		for bd in GameState.TOWER_BLESSINGS:
+			if bd.id == str(bid):
+				b_names.append(str(bd.name))
+				break
+	var b_str := "  ".join(b_names) if b_names.size() > 0 else "暂无（破阵后三选一获取）"
+	_blessings_lbl.text = "本趟暂存战利品：灵石 %d  修为 %d  悟道残页 %d  同心玉佩 %d\n已携天道赐福：%s" % [
+		int(run.get("loot_stones", 0)), int(run.get("loot_qi", 0)),
+		int(run.get("loot_pages", 0)), int(run.get("loot_tokens", 0)), b_str
+	]
+
+func _build_node_card(floor_num: int, nd: Dictionary) -> PanelContainer:
+	var p := PanelContainer.new()
+	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	p.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	InkTheme.apply_paper_panel(p, 16.0)
+
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	p.add_child(v)
+
+	var ntype := str(nd.get("type", "battle"))
+	var type_tag := "妖阵死斗"
+	var ico_key := "sword"
+	var btn_var := "primary"
+	if ntype == "boss":
+		type_tag = "守关妖王"
+		ico_key = "tribulation"
+		btn_var = "danger"
+	elif ntype == "elite":
+		type_tag = "魔道精英"
+		ico_key = "talisman"
+		btn_var = "danger"
+	elif ntype == "event":
+		type_tag = "古修奇遇"
+		ico_key = "event"
+		btn_var = "gold"
+	elif ntype == "rest":
+		type_tag = "灵泉休整"
+		ico_key = "lotus"
+		btn_var = "primary"
+
+	var hdr := Label.new()
+	hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hdr.add_theme_font_size_override("font_size", 14)
+	hdr.add_theme_color_override("font_color", InkTheme.CINNABAR)
+	hdr.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0))
+	hdr.text = "[ %s ]" % type_tag
+	v.add_child(hdr)
+
+	var ico := TextureRect.new()
+	ico.custom_minimum_size = Vector2(96, 96)
+	ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	ico.texture = PixelArtGen.get_icon_texture(ico_key)
+	v.add_child(ico)
+
+	var ttl := Label.new()
+	ttl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ttl.add_theme_font_size_override("font_size", 20)
+	ttl.add_theme_color_override("font_color", InkTheme.INK_DARK)
+	ttl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0))
+	ttl.text = str(nd.get("title", "未知节点"))
+	v.add_child(ttl)
+
+	var mod_id := str(nd.get("mod_id", ""))
+	var mod_txt := ""
+	if mod_id != "" and GameState.TOWER_MODIFIERS.has(mod_id):
+		var md: Dictionary = GameState.TOWER_MODIFIERS[mod_id]
+		mod_txt = "【环境法则 %s】\n%s\n\n" % [md.name, md.desc]
+
+	var desc := Label.new()
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	desc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	desc.add_theme_font_size_override("font_size", 14)
+	desc.add_theme_color_override("font_color", InkTheme.INK_DARK)
+	desc.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0))
+	desc.text = mod_txt + str(nd.get("desc", ""))
+	v.add_child(desc)
+
+	var go := Button.new()
+	go.text = "踏入此路"
+	go.custom_minimum_size = Vector2(0, 46)
+	InkTheme.apply_button_variant(go, btn_var)
+	InkTheme.bind_button_juice(go)
+	go.pressed.connect(func(): _on_select_node(floor_num, nd))
+	v.add_child(go)
+	return p
+
+func _on_select_node(floor_num: int, nd: Dictionary) -> void:
+	var ntype := str(nd.get("type", "battle"))
+	if ntype in ["battle", "elite", "boss"]:
+		AudioMgr.play_sfx("tower_gong", -4.0, 0.02)
+		var eg := GameState.build_tower_enemy_group(floor_num, nd)
+		enter_tower_battle.emit(eg)
+	elif ntype == "event":
+		AudioMgr.play_sfx("event_chime", -4.0, 0.03)
+		_open_tower_event_modal(str(nd.get("event_id", "tev_stele")))
+	elif ntype == "rest":
+		AudioMgr.play_sfx("alchemy_done", -5.0, 0.03)
+		_open_rest_modal()
+
+func _advance_floor_after_non_battle() -> void:
+	var f: int = int(GameState.active_tower_run.get("floor", 1))
+	GameState.active_tower_run["floor"] = mini(9, f + 1)
+	_refresh_view()
+
+func _open_blessing_modal(guaranteed_rare: bool) -> void:
+	_modal_layer.mouse_filter = Control.MOUSE_FILTER_STOP
+	var dim := ColorRect.new()
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.color = Color(0.03, 0.04, 0.06, 0.88)
+	_modal_layer.add_child(dim)
+
+	var panel := PanelContainer.new()
+	panel.position = Vector2(140, 175)
+	panel.size = Vector2(1000, 360)
+	InkTheme.apply_ink_panel(panel, 20.0)
+	dim.add_child(panel)
+	InkTheme.animate_modal_open(panel, dim)
+
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 14)
+	panel.add_child(v)
+
+	var ttl := Label.new()
+	ttl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ttl.add_theme_font_size_override("font_size", 24)
+	ttl.add_theme_color_override("font_color", InkTheme.GOLD_BRIGHT)
+	ttl.text = "破阵天道赐福 三择其一"
+	v.add_child(ttl)
+
+	var row := HBoxContainer.new()
+	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	row.add_theme_constant_override("separation", 16)
+	v.add_child(row)
+
+	var choices := GameState.get_tower_blessing_choices(3, guaranteed_rare)
+	for b in choices:
+		var card := PanelContainer.new()
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		InkTheme.apply_paper_panel(card, 14.0)
+		row.add_child(card)
+		var cv := VBoxContainer.new()
+		cv.add_theme_constant_override("separation", 10)
+		card.add_child(cv)
+
+		var rar := Label.new()
+		rar.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		rar.add_theme_font_size_override("font_size", 14)
+		rar.add_theme_color_override("font_color", InkTheme.CINNABAR if str(b.rarity) == "绝品" else InkTheme.JADE)
+		rar.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0))
+		rar.text = "[%s] %s道韵" % [b.rarity, b.path]
+		cv.add_child(rar)
+
+		var nm := Label.new()
+		nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		nm.add_theme_font_size_override("font_size", 20)
+		nm.add_theme_color_override("font_color", InkTheme.INK_DARK)
+		nm.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0))
+		nm.text = str(b.name)
+		cv.add_child(nm)
+
+		var ds := Label.new()
+		ds.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		ds.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		ds.add_theme_font_size_override("font_size", 15)
+		ds.add_theme_color_override("font_color", InkTheme.INK_DARK)
+		ds.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0))
+		ds.text = str(b.desc)
+		cv.add_child(ds)
+
+		var pick := Button.new()
+		pick.text = "领受此赐福"
+		pick.custom_minimum_size = Vector2(0, 44)
+		InkTheme.apply_button_variant(pick, "gold" if str(b.rarity) == "绝品" else "primary")
+		InkTheme.bind_button_juice(pick)
+		pick.pressed.connect(func():
+			GameState.apply_tower_blessing(str(b.id))
+			AudioMgr.play_sfx("level_up", -5.0, 0.04)
+			var cur_f: int = int(GameState.active_tower_run.get("floor", 1))
+			GameState.active_tower_run["floor"] = mini(9, cur_f + 1)
+			dim.queue_free()
+			_modal_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			_refresh_view()
+		)
+		cv.add_child(pick)
+
+func _open_tower_event_modal(event_id: String) -> void:
+	var ev: Dictionary = GameState.TOWER_EVENTS[0]
+	for e in GameState.TOWER_EVENTS:
+		if e.id == event_id:
+			ev = e
+			break
+	_modal_layer.mouse_filter = Control.MOUSE_FILTER_STOP
+	var dim := ColorRect.new()
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.color = Color(0.03, 0.04, 0.06, 0.86)
+	_modal_layer.add_child(dim)
+
+	var panel := PanelContainer.new()
+	panel.position = Vector2(320, 170)
+	panel.size = Vector2(640, 380)
+	InkTheme.apply_ink_panel(panel, 18.0)
+	dim.add_child(panel)
+
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	panel.add_child(v)
+
+	var ttl := Label.new()
+	ttl.add_theme_font_size_override("font_size", 22)
+	ttl.add_theme_color_override("font_color", InkTheme.GOLD_BRIGHT)
+	ttl.text = str(ev.title)
+	v.add_child(ttl)
+
+	var story := Label.new()
+	story.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	story.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	story.text = str(ev.story)
+	v.add_child(story)
+
+	for ch in ev.choices:
+		var cb := Button.new()
+		cb.text = str(ch.label)
+		cb.custom_minimum_size = Vector2(0, 46)
+		InkTheme.apply_button_variant(cb, "gold")
+		InkTheme.bind_button_juice(cb)
+		cb.pressed.connect(func():
+			var ctype := str(ch.type)
+			dim.queue_free()
+			_modal_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			match ctype:
+				"blessing_cost_heart":
+					GameState.dao_heart = maxi(15, GameState.dao_heart - 6)
+					_open_blessing_modal(true)
+					return
+				"stones_qi":
+					GameState.active_tower_run["loot_stones"] = int(GameState.active_tower_run.get("loot_stones", 0)) + 120
+					GameState.active_tower_run["loot_qi"] = int(GameState.active_tower_run.get("loot_qi", 0)) + 45
+				"heal_heart":
+					GameState.heal_wounded(999)
+					GameState.dao_heart = mini(100, GameState.dao_heart + 10)
+				"page_stones":
+					GameState.active_tower_run["loot_pages"] = int(GameState.active_tower_run.get("loot_pages", 0)) + 1
+					GameState.active_tower_run["loot_stones"] = int(GameState.active_tower_run.get("loot_stones", 0)) + 80
+				"token_stones":
+					GameState.active_tower_run["loot_tokens"] = int(GameState.active_tower_run.get("loot_tokens", 0)) + 1
+					GameState.active_tower_run["loot_stones"] = int(GameState.active_tower_run.get("loot_stones", 0)) + 60
+				"heart_qi":
+					GameState.dao_heart = mini(100, GameState.dao_heart + 15)
+					GameState.active_tower_run["loot_qi"] = int(GameState.active_tower_run.get("loot_qi", 0)) + 60
+			_advance_floor_after_non_battle()
+		)
+		v.add_child(cb)
+
+func _open_rest_modal() -> void:
+	_modal_layer.mouse_filter = Control.MOUSE_FILTER_STOP
+	var dim := ColorRect.new()
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.color = Color(0.03, 0.04, 0.06, 0.86)
+	_modal_layer.add_child(dim)
+
+	var panel := PanelContainer.new()
+	panel.position = Vector2(340, 190)
+	panel.size = Vector2(600, 340)
+	InkTheme.apply_ink_panel(panel, 18.0)
+	dim.add_child(panel)
+
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	panel.add_child(v)
+
+	var ttl := Label.new()
+	ttl.add_theme_font_size_override("font_size", 22)
+	ttl.add_theme_color_override("font_color", InkTheme.JADE_LIGHT)
+	ttl.text = "灵泉石室 调息养伤"
+	v.add_child(ttl)
+
+	for spec in [
+		["灵泉洗伤：治愈全宗重伤弟子并稳固道心 +8", "heal"],
+		["吐纳聚气：汲取古塔灵气，修为 +95 灵石 +60", "qi"],
+		["静心参悟：直接获悟道残页 +1", "page"]
+	]:
+		var b := Button.new()
+		b.text = spec[0]
+		b.custom_minimum_size = Vector2(0, 48)
+		InkTheme.apply_button_variant(b, "primary")
+		InkTheme.bind_button_juice(b)
+		b.pressed.connect(func():
+			match spec[1]:
+				"heal":
+					GameState.heal_wounded(999)
+					GameState.dao_heart = mini(100, GameState.dao_heart + 8)
+				"qi":
+					GameState.active_tower_run["loot_qi"] = int(GameState.active_tower_run.get("loot_qi", 0)) + 95
+					GameState.active_tower_run["loot_stones"] = int(GameState.active_tower_run.get("loot_stones", 0)) + 60
+				"page":
+					GameState.active_tower_run["loot_pages"] = int(GameState.active_tower_run.get("loot_pages", 0)) + 1
+			dim.queue_free()
+			_modal_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			_advance_floor_after_non_battle()
+		)
+		v.add_child(b)
+
+func _show_summary_modal(victory: bool) -> void:
+	var res := GameState.finish_tower_run(victory)
+	_modal_layer.mouse_filter = Control.MOUSE_FILTER_STOP
+	var dim := ColorRect.new()
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.color = Color(0.03, 0.04, 0.06, 0.90)
+	_modal_layer.add_child(dim)
+
+	var panel := PanelContainer.new()
+	panel.position = Vector2(360, 180)
+	panel.size = Vector2(560, 360)
+	InkTheme.apply_ink_panel(panel, 20.0)
+	dim.add_child(panel)
+
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 14)
+	panel.add_child(v)
+
+	var ttl := Label.new()
+	ttl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ttl.add_theme_font_size_override("font_size", 24)
+	ttl.add_theme_color_override("font_color", InkTheme.GOLD_BRIGHT if victory else InkTheme.PAPER)
+	ttl.text = "镇妖古塔 通关凯旋" if victory else "镇妖古塔 携宝凯旋"
+	v.add_child(ttl)
+
+	var body := Label.new()
+	body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_theme_font_size_override("font_size", 16)
+	body.text = (
+		"本趟已通过层数：第 %d 层（历史最高 %d 层）\n\n"
+		+ "带回宗门战利品：\n"
+		+ "灵石 +%d   修为 +%d\n"
+		+ "悟道残页 +%d   同心玉佩 +%d"
+	) % [int(res.floor), GameState.tower_best_floor, int(res.stones), int(res.qi), int(res.pages), int(res.tokens)]
+	v.add_child(body)
+
+	var ok_b := Button.new()
+	ok_b.text = "归返九州山门"
+	ok_b.custom_minimum_size = Vector2(0, 48)
+	InkTheme.apply_button_variant(ok_b, "gold")
+	InkTheme.bind_button_juice(ok_b)
+	ok_b.pressed.connect(func():
+		dim.queue_free()
+		_modal_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		back_to_world.emit()
+	)
+	v.add_child(ok_b)
