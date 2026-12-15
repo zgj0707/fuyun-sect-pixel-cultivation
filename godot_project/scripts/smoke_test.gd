@@ -240,6 +240,18 @@ func _init() -> void:
 	assert(gs.assign_recruited_disciple(gold_mock, "outer_disciple").find("外门") >= 0, "Gold tier outer assign failed")
 	assert(gs.assign_recruited_disciple(gold_mock, "inner_sword").find("内门剑修") >= 0, "Gold tier inner assign failed")
 
+	# 9. v1.9.0 真物理玉骰盘仿真测试
+	var tray_c: Control = Control.new()
+	tray_c.set_script(load("res://scripts/ui/dice_tray_canvas.gd"))
+	root.add_child(tray_c)
+	tray_c.start_roll([5, 4, 6], Color("#f2c96b"))
+	for _step in range(120):
+		tray_c.step_sim(0.05)
+		if not tray_c.is_rolling():
+			break
+	assert(not tray_c.is_rolling(), "DiceTrayCanvas did not settle within 6s")
+	tray_c.queue_free()
+
 	for _tmp in ["user://_smoke_save_1.json", "user://_smoke_save_2.json", "user://_smoke_settings.json"]:
 		if FileAccess.file_exists(_tmp):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(_tmp))

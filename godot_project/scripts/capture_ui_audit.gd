@@ -212,6 +212,15 @@ func _init() -> void:
 	await create_timer(0.25).timeout
 	await _snap("28_city_recruit_dice.png")
 
+	# 16b. v1.9.0 玉骰盘抛掷翻滚中真实物理帧
+	var roll_tray: Control = city_fy._active_stage_box.get_child(0)
+	if roll_tray != null and roll_tray.has_method("start_roll"):
+		roll_tray.start_roll([6, 4, 5, 2, 6], Color("#ff665c"))
+		for _rs in range(12):
+			roll_tray.step_sim(0.03)
+		await process_frame
+		await _snap("30_city_recruit_rolling.png")
+
 	var gold_mock: Dictionary = {
 		"ok": true, "dice_count": 5, "cost": 300, "rolls": [5, 4, 5, 4, 3], "total": 21,
 		"tier": gs.get_talent_tier_by_sum(21), "can_inner": true,

@@ -149,6 +149,7 @@ func apply_button_variant(btn: Button, variant: String = "default") -> void:
 	btn.add_theme_color_override("font_color", PAPER)
 	btn.add_theme_color_override("font_hover_color", Color("#fff8eb"))
 	btn.add_theme_color_override("font_pressed_color", GOLD_BRIGHT)
+	btn.add_theme_constant_override("outline_size", 0)
 	match variant:
 		"primary":
 			btn.add_theme_stylebox_override("normal", _make_9slice("ui_btn_jade", 12.0, 12.0, 6.0))
@@ -162,9 +163,11 @@ func apply_button_variant(btn: Button, variant: String = "default") -> void:
 			btn.add_theme_stylebox_override("normal", _make_9slice("ui_btn_gold", 12.0, 12.0, 6.0))
 			btn.add_theme_stylebox_override("hover", _make_9slice("ui_btn_hover", 12.0, 12.0, 6.0))
 			btn.add_theme_stylebox_override("pressed", _make_9slice("ui_btn_normal", 12.0, 12.0, 6.0))
-			btn.add_theme_color_override("font_color", Color("#fff9ea"))
-			btn.add_theme_color_override("font_outline_color", Color("#14181c"))
-			btn.add_theme_constant_override("outline_size", 3)
+			btn.add_theme_color_override("font_color", Color("#18120a"))
+			btn.add_theme_color_override("font_hover_color", Color("#fff8eb"))
+			btn.add_theme_color_override("font_pressed_color", Color("#18120a"))
+			btn.add_theme_color_override("font_shadow_color", Color(1.0, 0.94, 0.78, 0.45))
+			btn.add_theme_constant_override("outline_size", 0)
 		"parchment":
 			btn.add_theme_stylebox_override("normal", _make_9slice("ui_btn_paper", 12.0, 10.0, 6.0))
 			btn.add_theme_stylebox_override("hover", _make_9slice("ui_btn_gold", 12.0, 10.0, 6.0))

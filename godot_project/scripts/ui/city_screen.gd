@@ -3,6 +3,8 @@ extends Control
 
 signal back_to_world
 
+const DiceTrayCanvasScript = preload("res://scripts/ui/dice_tray_canvas.gd")
+
 var _settlement: Dictionary = {}
 var _modal_layer: Control
 var _stones_lbl: Label
@@ -236,6 +238,7 @@ func _count_item(item_id: String) -> int:
 	return 0
 
 func _open_facility_modal(fac_id: String, fac_title: String) -> void:
+	_recruit_rolling = false
 	for c in _modal_layer.get_children():
 		c.queue_free()
 	_modal_layer.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -271,6 +274,7 @@ func _open_facility_modal(fac_id: String, fac_title: String) -> void:
 	InkTheme.apply_button_variant(close_b, "gold")
 	InkTheme.bind_button_juice(close_b)
 	close_b.pressed.connect(func():
+		_recruit_rolling = false
 		dim.queue_free()
 		_modal_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	)
@@ -372,10 +376,14 @@ func _open_facility_modal(fac_id: String, fac_title: String) -> void:
 				if not GameState.pending_recruit_res.is_empty():
 					_render_recruit_card_reveal(GameState.pending_recruit_res, stage_box, msg, rebuild_ref[0])
 				else:
+					var idle_tray := Control.new()
+					idle_tray.set_script(DiceTrayCanvasScript)
+					stage_box.add_child(idle_tray)
+					idle_tray.show_idle_dice(_selected_dice_count)
 					var hint_c := PanelContainer.new()
-					InkTheme.apply_card_panel(hint_c, InkTheme.INK_BORDER, 14.0)
+					InkTheme.apply_card_panel(hint_c, InkTheme.INK_BORDER, 10.0)
 					stage_box.add_child(hint_c)
-					hint_c.add_child(InkTheme.make_rich("[center][color=#c2b59d]选择问仙骰数量后点击「投掷问仙骰」，静候天命落定揭示弟子仙姿[/color][/center]", 14))
+					hint_c.add_child(InkTheme.make_rich("[center][color=#c2b59d]选择问仙骰数量后点击「投掷问仙骰」，盘中玉骰将真物理抛掷翻滚[/color][/center]", 13))
 			"alchemy":
 				var al_lv := int(GameState.sect_halls.get("alchemy_pavilion", 1))
 				var sum_card := PanelContainer.new()
@@ -651,76 +659,36 @@ func _play_dice_recruit_anim(res: Dictionary, stage_box: VBoxContainer, msg: Lab
 	for c in stage_box.get_children():
 		c.queue_free()
 
-	var dice_row := HBoxContainer.new()
-	dice_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	dice_row.add_theme_constant_override("separation", 14)
-	stage_box.add_child(dice_row)
+	var tier: Dictionary = res.get("tier", {})
+	var tier_col := Color(str(tier.get("color_hex", "#6eb5ff")))
+	var rolls: Array = res.get("rolls", [])
+
+	var tray := Control.new()
+	tray.set_script(DiceTrayCanvasScript)
+	stage_box.add_child(tray)
 
 	var sum_lbl := Label.new()
 	sum_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sum_lbl.add_theme_font_size_override("font_size", InkTheme.fs(18))
 	sum_lbl.add_theme_color_override("font_color", InkTheme.GOLD_BRIGHT)
-	sum_lbl.text = "问仙骰翻滚中……"
+	sum_lbl.text = "玉骰入盘翻滚中……"
 	stage_box.add_child(sum_lbl)
 
-	var rolls: Array = res.get("rolls", [])
-	var dice_lbls: Array[Label] = []
-	var dice_panels: Array[PanelContainer] = []
-	for _i in range(rolls.size()):
-		var dp := PanelContainer.new()
-		dp.custom_minimum_size = Vector2(82, 82)
-		InkTheme.apply_paper_panel(dp, 8.0)
-		dice_row.add_child(dp)
-		var dl := Label.new()
-		dl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		dl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		dl.add_theme_font_size_override("font_size", 32)
-		dl.add_theme_color_override("font_color", InkTheme.INK_DARK)
-		dl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0))
-		dl.text = "?"
-		dp.add_child(dl)
-		dice_panels.append(dp)
-		dice_lbls.append(dl)
+	tray.dice_settled.connect(func(_idx: int, _val: int, running_sum: int):
+		if is_instance_valid(sum_lbl):
+			sum_lbl.text = "已定格点数合计：%d 点" % running_sum
+	)
+	tray.start_roll(rolls, tier_col)
 
-	# 阶段1：每颗骰子翻滚跳字
-	AudioMgr.play_sfx("tower_gong", -6.0, 0.04)
-	for step in range(7):
-		if not is_instance_valid(stage_box):
-			_recruit_rolling = false
-			return
-		for dl in dice_lbls:
-			dl.text = str(randi_range(1, 6))
-		await get_tree().create_timer(0.055).timeout
-
-	# 阶段2：依次定格停驻 + 弹性缩放 + 累加点数
-	var acc_sum := 0
-	for i in range(rolls.size()):
-		if not is_instance_valid(stage_box):
-			_recruit_rolling = false
-			return
-		var val := int(rolls[i])
-		acc_sum += val
-		dice_lbls[i].text = str(val)
-		dice_lbls[i].add_theme_color_override("font_color", InkTheme.CINNABAR if val >= 5 else InkTheme.INK_DARK)
-		var dp := dice_panels[i]
-		dp.pivot_offset = dp.size * 0.5
-		dp.scale = Vector2(1.22, 1.22)
-		var tw := create_tween()
-		tw.tween_property(dp, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-		AudioMgr.play_sfx("ui_click", -4.0, 0.05)
-		sum_lbl.text = "已定格点数合计：%d 点" % acc_sum
-		await get_tree().create_timer(0.15).timeout
-
+	await tray.roll_finished
 	if not is_instance_valid(stage_box):
 		_recruit_rolling = false
 		return
 
-	# 阶段3：蓄力停顿营造悬念，再揭晓仙姿出卡
-	var tier: Dictionary = res.get("tier", {})
-	var tier_col := Color(str(tier.get("color_hex", "#6eb5ff")))
-	sum_lbl.text = "总点数 %d 点 — 天命定格【%s】！" % [acc_sum, str(tier.get("name", ""))]
+	var total_pts := int(res.get("total", 0))
+	sum_lbl.text = "总点数 %d 点 — 天命定格【%s】！" % [total_pts, str(tier.get("name", ""))]
 	sum_lbl.add_theme_color_override("font_color", tier_col)
-	await get_tree().create_timer(0.40).timeout
+	await get_tree().create_timer(0.38).timeout
 	if not is_instance_valid(stage_box):
 		_recruit_rolling = false
 		return
