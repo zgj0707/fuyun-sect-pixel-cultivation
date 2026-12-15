@@ -17,6 +17,8 @@ var _selected_slot: String = "weapon"
 var _selected_unit: String = "outer_disciple"
 var _selected_beauty: String = "su_qingli"
 var _selected_lineage_id: String = ""
+var _selected_roster_id: String = ""
+var _demote_confirm_rid: String = ""
 var _selected_master_id: String = "leader"
 var _recruit_candidates: Array[Dictionary] = []
 var _feedback_lbl: Label
@@ -728,7 +730,7 @@ func _render_sect() -> void:
 	var mode_row := HBoxContainer.new()
 	mode_row.add_theme_constant_override("separation", 8)
 	_body.add_child(mode_row)
-	for mspec in [["师徒谱系传承", "lineage"], ["战阵弟子编队", "squads"], ["五阶晋升星图", "tree"]]:
+	for mspec in [["师徒谱系传承", "lineage"], ["弟子列表", "squads"], ["五阶晋升星图", "tree"]]:
 		var mb := Button.new()
 		mb.text = mspec[0]
 		mb.custom_minimum_size = Vector2(150, 36)
@@ -737,7 +739,7 @@ func _render_sect() -> void:
 		mb.pressed.connect(func(): _sect_sub_mode = mspec[1]; _render())
 		mode_row.add_child(mb)
 
-	var sr := GameState.get_sect_rank_def()
+	var sr: Dictionary = GameState.get_sect_rank_def()
 	var stat_tag := Label.new()
 	stat_tag.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	stat_tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -757,70 +759,258 @@ func _render_sect() -> void:
 	cols.add_theme_constant_override("separation", 14)
 	_body.add_child(cols)
 
-	var left := PanelContainer.new()
-	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cols.add_child(left)
+	# 左侧：个体弟子名册列表（头像、资质、修为、寿限、功勋）
+	var left_p := PanelContainer.new()
+	left_p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cols.add_child(left_p)
+	var left_sc := ScrollContainer.new()
+	left_sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	left_sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	left_p.add_child(left_sc)
 	var lv := VBoxContainer.new()
+	lv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lv.add_theme_constant_override("separation", 8)
-	left.add_child(lv)
+	left_sc.add_child(lv)
 
-	var l_row := Button.new()
-	l_row.text = "掌门 %s  【%s】" % [GameState.player_name, GameState.get_realm_info().name]
-	l_row.icon = PixelArtGen.get_cultivator_texture("leader")
-	l_row.custom_minimum_size = Vector2(0, 52)
-	InkTheme.apply_button_variant(l_row, "gold")
-	lv.add_child(l_row)
+	var l_card := PanelContainer.new()
+	InkTheme.apply_card_panel(l_card, InkTheme.GOLD_BRIGHT, 8.0)
+	lv.add_child(l_card)
+	var lh := HBoxContainer.new()
+	lh.add_theme_constant_override("separation", 10)
+	l_card.add_child(lh)
+	var l_pt := TextureRect.new()
+	l_pt.custom_minimum_size = Vector2(44, 44)
+	l_pt.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	l_pt.texture = PixelArtGen.get_portrait_texture("portrait_male" if GameState.player_gender == "male" else "portrait_female")
+	lh.add_child(l_pt)
+	lh.add_child(InkTheme.make_rich(
+		"[b][color=#e4be73]掌门 %s[/color][/b]  [color=#6eb5a0]【%s】[/color]\n全宗弟子总计 [color=#f2c96b]%d[/color] 名（战斗输出占比决定功勋与修为）" % [
+			GameState.player_name, GameState.get_realm_info().name, GameState.sect_roster.size()
+		], 13
+	))
 
-	for sq in GameState.squads:
-		var d: Dictionary = GameState.UNIT_DEFS[sq.unit_id]
-		var w := int(sq.get("wounded", 0))
+	if GameState.sect_roster.size() > 0:
+		var has_sel := false
+		for rd in GameState.sect_roster:
+			if str(rd.id) == _selected_roster_id:
+				has_sel = true
+				break
+		if not has_sel:
+			_selected_roster_id = str(GameState.sect_roster[0].id)
+
+	for rd in GameState.sect_roster:
+		var rid := str(rd.id)
+		var tdef: Dictionary = GameState.get_talent_def(str(rd.get("talent_id", "blue")))
+		var tcol := Color(str(tdef.color_hex))
+		var udef: Dictionary = GameState.UNIT_DEFS.get(str(rd.unit_id), GameState.UNIT_DEFS["outer_disciple"])
+		var r_idx := clampi(int(rd.get("realm_idx", 0)), 0, GameState.REALMS.size() - 1)
+		var r_name := str(GameState.REALMS[r_idx].name)
+		var req_qi := int(GameState.REALMS[r_idx].req_qi)
+		var is_sel := (_selected_roster_id == rid)
+
+		var rcard := PanelContainer.new()
+		InkTheme.apply_card_panel(rcard, InkTheme.GOLD_BRIGHT if is_sel else tcol, 8.0)
+		lv.add_child(rcard)
+		var rrow := HBoxContainer.new()
+		rrow.add_theme_constant_override("separation", 10)
+		rcard.add_child(rrow)
+
+		var av := TextureRect.new()
+		av.custom_minimum_size = Vector2(46, 46)
+		av.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		av.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		av.texture = PixelArtGen.get_portrait_texture(str(rd.get("portrait", "portrait_male")))
+		rrow.add_child(av)
+
+		var mid_v := VBoxContainer.new()
+		mid_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		mid_v.add_theme_constant_override("separation", 3)
+		rrow.add_child(mid_v)
+		var th := HBoxContainer.new()
+		th.add_theme_constant_override("separation", 6)
+		mid_v.add_child(th)
+		var nl := Label.new()
+		nl.text = str(rd.name)
+		nl.add_theme_font_size_override("font_size", InkTheme.fs(15))
+		nl.add_theme_color_override("font_color", InkTheme.GOLD_BRIGHT)
+		th.add_child(nl)
+		th.add_child(InkTheme.make_badge(str(tdef.short), tcol))
+		th.add_child(InkTheme.make_badge(str(udef.name), InkTheme.JADE_LIGHT))
+		if bool(rd.get("wounded", false)):
+			th.add_child(InkTheme.make_badge("重伤", InkTheme.CINNABAR, InkTheme.PAPER))
+
+		var sub_bb := "境界 [color=#efe6d5]%s[/color]  |  功勋 [color=#f2c96b]%d[/color]  |  修为 [color=#6eb5a0]%d/%d[/color]\n寿限 [color=#c2b59d]%d/%d岁[/color]" % [
+			r_name, int(rd.get("merit", 0)), int(rd.get("qi", 0)), req_qi, int(rd.get("age", 18)), int(rd.get("lifespan", 120))
+		]
+		mid_v.add_child(InkTheme.make_rich(sub_bb, 12))
+
 		var sb := Button.new()
-		sb.text = "%s  可战%d  伤%d  历练%d" % [d.name, int(sq.count), w, int(sq.xp)]
-		sb.icon = PixelArtGen.get_cultivator_texture(sq.unit_id)
-		sb.custom_minimum_size = Vector2(0, 48)
-		InkTheme.apply_button_variant(sb, "primary" if _selected_unit == sq.unit_id else "default")
+		sb.text = "已选中" if is_sel else "查看"
+		sb.custom_minimum_size = Vector2(78, 36)
+		sb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		InkTheme.apply_button_variant(sb, "gold" if is_sel else "default")
 		InkTheme.bind_button_juice(sb)
-		sb.pressed.connect(func(): _selected_unit = sq.unit_id; _render())
-		lv.add_child(sb)
+		sb.pressed.connect(func(): _selected_roster_id = rid; _demote_confirm_rid = ""; _render())
+		rrow.add_child(sb)
 
-	var right := PanelContainer.new()
-	right.custom_minimum_size = Vector2(400, 0)
-	InkTheme.apply_paper_panel(right, 14.0)
-	cols.add_child(right)
+	# 右侧：选中弟子详情与功勋突破/升降级操作面板
+	var right_p := PanelContainer.new()
+	right_p.custom_minimum_size = Vector2(448, 0)
+	InkTheme.apply_ink_panel(right_p, 12.0)
+	cols.add_child(right_p)
+	var right_sc := ScrollContainer.new()
+	right_sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right_sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	right_p.add_child(right_sc)
 	var rv := VBoxContainer.new()
+	rv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rv.add_theme_constant_override("separation", 10)
-	right.add_child(rv)
+	right_sc.add_child(rv)
 
-	var udef: Dictionary = GameState.UNIT_DEFS.get(_selected_unit, GameState.UNIT_DEFS["outer_disciple"])
-	var det := Label.new()
-	det.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	det.add_theme_color_override("font_color", InkTheme.INK_DARK)
-	det.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0))
-	det.text = "【%s】第 %d 阶\n气血 %d  攻击 %d  防御 %d  射程 %d\n\n%s" % [
-		udef.name, int(udef.tier), int(udef.hp), int(udef.atk), int(udef.def), int(udef.range), udef.get("desc", "")
-	]
-	rv.add_child(det)
+	var sel_d: Dictionary = GameState.get_roster_disciple(_selected_roster_id)
+	if sel_d.is_empty():
+		rv.add_child(InkTheme.make_rich("[color=#c2b59d]当前暂无在册弟子，可前往浮云山门收徒堂掷问仙骰广纳贤才。[/color]", 14))
+		return
 
-	var next_ids: Array = udef.get("next", [])
-	if next_ids.size() > 0:
-		var pt := Label.new()
-		pt.text = "晋升需历练 %d 点、灵石 %d 枚：" % [int(udef.promo_xp), int(udef.promo_cost)]
-		pt.add_theme_color_override("font_color", InkTheme.CINNABAR)
-		pt.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0))
-		rv.add_child(pt)
-		for nid in next_ids:
-			var ndef: Dictionary = GameState.UNIT_DEFS[nid]
-			var pb := Button.new()
-			pb.text = "晋升为【%s】" % ndef.name
-			pb.icon = PixelArtGen.get_cultivator_texture(nid)
-			pb.custom_minimum_size = Vector2(0, 44)
-			InkTheme.apply_button_variant(pb, "primary")
-			InkTheme.bind_button_juice(pb)
-			pb.pressed.connect(func():
-				_feedback_lbl.text = GameState.promote_disciple(_selected_unit, nid)
+	var stdef: Dictionary = GameState.get_talent_def(str(sel_d.get("talent_id", "blue")))
+	var stcol := Color(str(stdef.color_hex))
+	var sudef: Dictionary = GameState.UNIT_DEFS.get(str(sel_d.unit_id), GameState.UNIT_DEFS["outer_disciple"])
+	var sr_idx := clampi(int(sel_d.get("realm_idx", 0)), 0, GameState.REALMS.size() - 1)
+	var sr_name := str(GameState.REALMS[sr_idx].name)
+	var sreq_qi := int(GameState.REALMS[sr_idx].req_qi)
+	var smerit := int(sel_d.get("merit", 0))
+	var cur_uid := str(sel_d.unit_id)
+
+	var hero_c := PanelContainer.new()
+	InkTheme.apply_card_panel(hero_c, stcol, 12.0)
+	rv.add_child(hero_c)
+	var hh := HBoxContainer.new()
+	hh.add_theme_constant_override("separation", 12)
+	hero_c.add_child(hh)
+	var big_av := TextureRect.new()
+	big_av.custom_minimum_size = Vector2(82, 82)
+	big_av.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	big_av.texture = PixelArtGen.get_portrait_texture(str(sel_d.get("portrait", "portrait_male")))
+	hh.add_child(big_av)
+	var hv := VBoxContainer.new()
+	hv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hv.add_theme_constant_override("separation", 5)
+	hh.add_child(hv)
+	var hn_row := HBoxContainer.new()
+	hn_row.add_theme_constant_override("separation", 6)
+	hv.add_child(hn_row)
+	var h_name := Label.new()
+	h_name.text = str(sel_d.name)
+	h_name.add_theme_font_size_override("font_size", InkTheme.fs(19))
+	h_name.add_theme_color_override("font_color", InkTheme.GOLD_BRIGHT)
+	hn_row.add_child(h_name)
+	hn_row.add_child(InkTheme.make_badge(str(stdef.name), stcol))
+	hv.add_child(InkTheme.make_rich(
+		"宗门职位：[color=#6eb5a0]%s[/color]\n先天特质：[color=#e4be73]%s[/color]\n战绩：[color=#efe6d5]%d 场[/color]  |  累计输出：[color=#ff665c]%d[/color]" % [
+			str(sudef.name), str(sel_d.get("trait_name", "勤修苦练")), int(sel_d.get("battles", 0)), int(sel_d.get("total_dmg", 0))
+		], 13
+	))
+
+	var stat_c := PanelContainer.new()
+	InkTheme.apply_card_panel(stat_c, InkTheme.GOLD, 12.0)
+	rv.add_child(stat_c)
+	var sv := VBoxContainer.new()
+	sv.add_theme_constant_override("separation", 6)
+	stat_c.add_child(sv)
+	sv.add_child(InkTheme.make_rich(
+		("个人境界：[color=#e4be73]%s[/color]   寿限：[color=#efe6d5]%d / %d 载[/color]\n"
+		+ "个人修为：[color=#6eb5a0]%d / %d[/color]   战功功勋：[color=#f2c96b][b]%d[/b][/color]\n"
+		+ "[color=#c2b59d]提示：战中输出占比越高，结算所获修为与功勋越丰厚[/color]") % [
+			sr_name, int(sel_d.get("age", 18)), int(sel_d.get("lifespan", 120)),
+			int(sel_d.get("qi", 0)), sreq_qi, smerit
+		], 13
+	))
+	var qi_bar := ProgressBar.new()
+	qi_bar.custom_minimum_size = Vector2(0, 12)
+	qi_bar.max_value = float(maxi(1, sreq_qi))
+	qi_bar.value = float(mini(sreq_qi, int(sel_d.get("qi", 0))))
+	qi_bar.show_percentage = false
+	InkTheme.style_progress(qi_bar, InkTheme.JADE_LIGHT)
+	sv.add_child(qi_bar)
+
+	# 突破境界（需个人修为满 + 30 功勋）
+	var can_bt := (sr_idx < GameState.REALMS.size() - 1 and int(sel_d.get("qi", 0)) >= sreq_qi and smerit >= 30)
+	var bt_btn := Button.new()
+	bt_btn.text = "已至化神圆满" if sr_idx >= GameState.REALMS.size() - 1 else "凭功勋突破境界（需修为 %d + 30 功勋）" % sreq_qi
+	bt_btn.custom_minimum_size = Vector2(0, 42)
+	bt_btn.disabled = not can_bt
+	InkTheme.apply_button_variant(bt_btn, "primary" if can_bt else "default")
+	InkTheme.bind_button_juice(bt_btn)
+	bt_btn.pressed.connect(func():
+		_feedback_lbl.text = GameState.breakthrough_roster_disciple(rid_safe(sel_d))
+		_render()
+	)
+	rv.add_child(bt_btn)
+
+	# 外门升为内门（需紫品及以上 + 80 功勋）
+	if cur_uid == "outer_disciple":
+		var can_in_tier := (str(sel_d.get("talent_id", "blue")) in ["purple", "gold", "red"])
+		var in_hdr := InkTheme.make_rich(
+			"[b][color=#e4be73]晋升内门[/color][/b]（需紫品及以上天资 + [color=#f2c96b]80 功勋[/color]）：" if can_in_tier else "[color=#6eb5ff]蓝品凡骨暂不可直入内门，需紫品及以上天资方能晋升[/color]", 13
+		)
+		rv.add_child(in_hdr)
+		if can_in_tier:
+			var in_row := HBoxContainer.new()
+			in_row.add_theme_constant_override("separation", 6)
+			rv.add_child(in_row)
+			for isp in [["inner_sword", "升内门剑修"], ["inner_tank", "升内门体修"], ["inner_talisman", "升内门符修"]]:
+				var ib := Button.new()
+				ib.text = isp[1]
+				ib.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				ib.custom_minimum_size = Vector2(0, 38)
+				ib.disabled = (smerit < 80)
+				InkTheme.apply_button_variant(ib, "gold" if smerit >= 80 else "default")
+				InkTheme.bind_button_juice(ib)
+				ib.pressed.connect(func():
+					_feedback_lbl.text = GameState.promote_roster_to_inner(rid_safe(sel_d), isp[0])
+					_render()
+				)
+				in_row.add_child(ib)
+
+	# 升职为长老 / 老祖
+	var nxt_el: Dictionary = GameState.get_next_elder_rank(cur_uid)
+	if not nxt_el.is_empty():
+		var el_can := (sr_idx >= int(nxt_el.req_realm) and smerit >= int(nxt_el.merit))
+		var eb := Button.new()
+		eb.text = "升职为【%s】（需%s + %d功勋）" % [str(nxt_el.name), str(GameState.REALMS[int(nxt_el.req_realm)].name), int(nxt_el.merit)]
+		eb.custom_minimum_size = Vector2(0, 42)
+		eb.disabled = not el_can
+		InkTheme.apply_button_variant(eb, "gold" if el_can else "default")
+		InkTheme.bind_button_juice(eb)
+		eb.pressed.connect(func():
+			_feedback_lbl.text = GameState.promote_roster_to_elder(rid_safe(sel_d))
+			_render()
+		)
+		rv.add_child(eb)
+
+	# 降级为外门弟子（二次点击确认防误触）
+	if cur_uid != "outer_disciple":
+		var sel_rid := rid_safe(sel_d)
+		var is_confirm := (_demote_confirm_rid == sel_rid)
+		var db := Button.new()
+		db.text = "确认将【%s】降为外门弟子" % str(sel_d.name) if is_confirm else "降级为外门弟子"
+		db.custom_minimum_size = Vector2(0, 38)
+		InkTheme.apply_button_variant(db, "danger")
+		InkTheme.bind_button_juice(db)
+		db.pressed.connect(func():
+			if _demote_confirm_rid != sel_rid:
+				_demote_confirm_rid = sel_rid
+				_feedback_lbl.text = "再次点击按钮确认将【%s】降级为外门弟子" % str(sel_d.name)
 				_render()
-			)
-			rv.add_child(pb)
+				return
+			_demote_confirm_rid = ""
+			_feedback_lbl.text = GameState.demote_roster_to_outer(sel_rid)
+			_render()
+		)
+		rv.add_child(db)
+
+func rid_safe(d: Dictionary) -> String:
+	return str(d.get("id", ""))
 
 func _render_sect_tree() -> void:
 	var tree_box := PanelContainer.new()
@@ -990,7 +1180,7 @@ func _render_sect_lineage() -> void:
 	left_v.add_theme_constant_override("separation", 10)
 	cols.add_child(left_v)
 
-	var sr := GameState.get_sect_rank_def()
+	var sr: Dictionary = GameState.get_sect_rank_def()
 	var chk := GameState.can_upgrade_sect_rank()
 	var nxt: Dictionary = chk.get("next", {})
 	var rank_p := PanelContainer.new()

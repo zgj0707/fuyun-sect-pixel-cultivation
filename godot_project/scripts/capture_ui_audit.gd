@@ -199,6 +199,28 @@ func _init() -> void:
 	for c in world3._modal_layer.get_children():
 		c.queue_free()
 
+	# 15b. v2.0.0 弟子列表、资质、修为、寿限、功勋与突破晋升界面
+	if gs.sect_roster.size() > 0:
+		var target_d: Dictionary = gs.sect_roster[0]
+		target_d["talent_id"] = "purple"
+		target_d["unit_id"] = "outer_disciple"
+		target_d["qi"] = 150
+		target_d["merit"] = 200
+		target_d["battles"] = 4
+		target_d["total_dmg"] = 1280
+		gs.sync_squads_from_roster()
+		world3._open_manage_modal("sect")
+		await create_timer(0.15).timeout
+		if world3._modal_layer.get_child_count() > 0:
+			var mm: Control = world3._modal_layer.get_child(0)
+			mm._sect_sub_mode = "squads"
+			mm._selected_roster_id = str(target_d.get("id", ""))
+			mm._render()
+			await create_timer(0.25).timeout
+			await _snap("31_sect_disciple_roster.png")
+		for c in world3._modal_layer.get_children():
+			c.queue_free()
+
 	# 16. v1.6.0 独立城池场景地图 + 建筑地标 + 右侧快捷导航
 	main_scene.show_city(gs.settlements[0])
 	await create_timer(0.8).timeout

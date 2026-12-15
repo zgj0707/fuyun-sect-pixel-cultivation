@@ -26,6 +26,7 @@
 - **三阶段红颜养成与 160px 精致立绘**：全角色立绘升格至 160px 像素精细度；红颜解锁大幅提高门槛并新增「初遇相识剧情 -> 高门槛正式结缘 -> 同心大典觉醒盛装立绘」三阶段体验，支持初识常服与道侣盛装自由切换。
 - **镇妖古塔深化**：新增「凡劫 / 灵劫 / 天劫」三档难度切换、塔内「妖商秘阁」商店（以塔内灵石购买赐福、镇妖弱化符或疗伤）以及同流派赐福羁绊共鸣（剑魄共鸣 / 金身护塔 / 阵符同辉）。
 - **统一宗门设置中心**：整合「玉简存档 / 音效 / 画质 / 模式」四大板块，支持 PC 标准模式（16px）与手机大字模式（19px）一键切换并持久化记忆。
+- **个体弟子名册、战功输出占比与职阶晋升体系（v2.0.0）**：将宗门「战阵弟子编队」重塑为个体「弟子列表」，逐一展示头像、天资品阶（蓝/紫/金/红）、境界、个人修为、寿限与战功功勋；战斗实时追踪每位参战弟子的输出占比并据此分配个人修为与功勋，支持凭功勋突破境界（寿元 +40 载）、紫品及以上晋升内门三修、升职外门/内门/护法长老及护山老祖，以及二次确认降级回外门。
 
 ## 目录结构
 
@@ -66,6 +67,7 @@ Godot_v4.7.2-stable_win64_console.exe --path godot_project --script res://script
 | ![开宗序章剧场](docs/audit_screens/16_story_prologue.png) | ![红颜仙缘抉择](docs/audit_screens/17_story_beauty.png) | ![运镜炫光绝技](docs/audit_screens/18_battle_cinematic.png) |
 | ![城池步行与灵阵传送](docs/audit_screens/19_city_travel_confirm.png) | ![青云坊市与每日行情](docs/audit_screens/20_city_qingyun_market.png) | ![红颜盛装觉醒](docs/audit_screens/22_beauty_bonded.png) |
 | ![浮云山门城内场景](docs/audit_screens/23_city_scene_fuyun.png) | ![青云坊市城内场景](docs/audit_screens/24_city_scene_qingyun.png) | ![城内灵材行行情](docs/audit_screens/25_city_market_modal.png) |
+| ![弟子列表与战功晋升](docs/audit_screens/31_sect_disciple_roster.png) | ![真物理问仙骰翻滚](docs/audit_screens/30_city_recruit_rolling.png) | ![问仙骰出卡演出](docs/audit_screens/29_city_recruit_card_reveal.png) |
 | ![战斗底部技能与左侧弟子栏](docs/audit_screens/15_tower_battle.png) | ![长按技能详情与收起弟子栏](docs/audit_screens/26_battle_skill_detail_collapsed.png) | ![统一宗门设置中心](docs/audit_screens/21_settings_hub.png) |
 | ![卡片化宗门建设](docs/audit_screens/27_city_halls_redesigned.png) | ![天命问仙骰盘](docs/audit_screens/28_city_recruit_dice.png) | ![真物理玉骰翻滚](docs/audit_screens/30_city_recruit_rolling.png) |
 | ![金品天骄出卡揭晓](docs/audit_screens/29_city_recruit_card_reveal.png) | | |

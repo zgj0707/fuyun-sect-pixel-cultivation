@@ -396,6 +396,8 @@ var alchemy_count: int = 0
 var market_prices: Dictionary = {"spirit_herb": 1.0, "wolf_fang": 1.0, "blood_core": 1.0}
 var enemy_respawns: Array[Dictionary] = []
 var pending_recruit_res: Dictionary = {}
+var sect_roster: Array[Dictionary] = []
+var _next_roster_id: int = 1
 
 var player_name: String = "清虚道长"
 var player_title: String = "浮云宗 少宗主"
@@ -548,6 +550,16 @@ func new_game_defaults() -> void:
 		{"unit_id": "inner_sword", "count": 3, "wounded": 0, "xp": 30},
 		{"unit_id": "inner_tank", "count": 2, "wounded": 0, "xp": 20}
 	]
+	sect_roster.clear()
+	_next_roster_id = 1
+	for i in range(6):
+		var t_id := "purple" if i < 2 else "blue"
+		sect_roster.append(_make_roster_disciple("outer_disciple", "", t_id))
+	for i in range(3):
+		sect_roster.append(_make_roster_disciple("inner_sword", "", "purple" if i < 2 else "gold"))
+	for i in range(2):
+		sect_roster.append(_make_roster_disciple("inner_tank", "", "purple"))
+	sync_squads_from_roster()
 	quests = {"recruit_10": true, "craft_pill": false, "first_win": false, "breakthrough": false, "finish_bounty": false}
 	controlled_veins = {"luoxia_vein": {"claimed": false, "stored_stones": 0, "stored_qi": 0}}
 	sect_halls = {"spirit_array": 1, "alchemy_pavilion": 1, "preach_hall": 1, "sword_tomb": 1}
@@ -939,16 +951,89 @@ func get_total_wounded() -> int:
 		w += int(s.get("wounded", 0))
 	return w
 
-func add_disciple(unit_id: String, delta: int) -> void:
+func _make_roster_disciple(unit_id: String, d_name: String = "", talent_id: String = "", portrait: String = "", trait_name: String = "") -> Dictionary:
+	var rid := "r_%d" % _next_roster_id
+	_next_roster_id += 1
+	var surnames: Array[String] = ["沈", "林", "顾", "陆", "谢", "苏", "叶", "温", "楚", "萧", "墨", "白"]
+	var given: Array[String] = ["景行", "清晏", "星河", "知微", "长风", "惊鸿", "青崖", "忘尘", "灵均", "明霜", "玄策", "子瞻"]
+	var final_name: String = d_name if d_name != "" else (surnames[randi() % surnames.size()] + given[randi() % given.size()])
+	var tid := talent_id
+	if tid == "":
+		tid = "blue" if unit_id == "outer_disciple" else ("purple" if unit_id in ["inner_sword", "inner_tank", "inner_talisman"] else "gold")
+	var pkey := portrait
+	if pkey == "":
+		pkey = "portrait_taoist" if unit_id in ["outer_elder", "inner_elder", "guardian_elder", "ancestor"] else ("portrait_female" if randi() % 2 == 0 else "portrait_male")
+	var tr_n := trait_name
+	if tr_n == "":
+		tr_n = str(DISCIPLE_TRAITS[randi() % DISCIPLE_TRAITS.size()].name)
+	var tier_val := int(UNIT_DEFS.get(unit_id, {}).get("tier", 1))
+	var init_realm := clampi(tier_val - 1, 0, REALMS.size() - 1)
+	return {
+		"id": rid,
+		"name": final_name,
+		"portrait": pkey,
+		"unit_id": unit_id,
+		"talent_id": tid,
+		"realm_idx": init_realm,
+		"qi": 20 if unit_id != "outer_disciple" else 10,
+		"age": randi_range(17, 25) + init_realm * 6,
+		"lifespan": 120 + init_realm * 40,
+		"merit": 0 if unit_id == "outer_disciple" else 30,
+		"total_dmg": 0,
+		"battles": 0,
+		"trait_name": tr_n,
+		"wounded": false
+	}
+
+func sync_squads_from_roster() -> void:
+	var old_xp: Dictionary = {}
 	for s in squads:
-		if s.unit_id == unit_id:
-			s.count = maxi(0, int(s.count) + delta)
-			if s.count == 0 and int(s.get("wounded", 0)) == 0:
-				squads.erase(s)
-			state_changed.emit()
-			return
+		old_xp[str(s.unit_id)] = int(s.get("xp", 0))
+	var counts: Dictionary = {}
+	var wounds: Dictionary = {}
+	for d in sect_roster:
+		var uid := str(d.get("unit_id", "outer_disciple"))
+		if bool(d.get("wounded", false)):
+			wounds[uid] = int(wounds.get(uid, 0)) + 1
+		else:
+			counts[uid] = int(counts.get(uid, 0)) + 1
+	var all_uids: Dictionary = {}
+	for k in counts: all_uids[k] = true
+	for k in wounds: all_uids[k] = true
+	squads.clear()
+	for uid in all_uids:
+		squads.append({
+			"unit_id": uid,
+			"count": int(counts.get(uid, 0)),
+			"wounded": int(wounds.get(uid, 0)),
+			"xp": int(old_xp.get(uid, 0))
+		})
+
+func get_talent_def(talent_id: String) -> Dictionary:
+	for td in RECRUIT_TALENT_TIERS:
+		if str(td.id) == talent_id:
+			return td
+	return RECRUIT_TALENT_TIERS[0]
+
+func get_roster_disciple(rid: String) -> Dictionary:
+	for d in sect_roster:
+		if str(d.get("id", "")) == rid:
+			return d
+	return {}
+
+func add_disciple(unit_id: String, delta: int) -> void:
 	if delta > 0:
-		squads.append({"unit_id": unit_id, "count": delta, "wounded": 0, "xp": 0})
+		for _i in range(delta):
+			sect_roster.append(_make_roster_disciple(unit_id))
+	elif delta < 0:
+		var rem := -delta
+		for i in range(sect_roster.size() - 1, -1, -1):
+			if str(sect_roster[i].unit_id) == unit_id and not bool(sect_roster[i].get("wounded", false)):
+				sect_roster.remove_at(i)
+				rem -= 1
+				if rem <= 0:
+					break
+	sync_squads_from_roster()
 	state_changed.emit()
 
 func add_item(item_id: String, count: int = 1) -> void:
@@ -1153,10 +1238,19 @@ func promote_disciple(from_id: String, to_id: String) -> String:
 
 	spirit_stones -= cost
 	target_squad.xp -= req_xp
-	target_squad.count -= 1
-	if target_squad.count <= 0 and int(target_squad.get("wounded", 0)) <= 0:
-		squads.erase(target_squad)
-	add_disciple(to_id, 1)
+	var promoted_in_roster := false
+	for rd in sect_roster:
+		if str(rd.get("unit_id", "")) == from_id and not bool(rd.get("wounded", false)):
+			rd["unit_id"] = to_id
+			promoted_in_roster = true
+			break
+	if promoted_in_roster:
+		sync_squads_from_roster()
+	else:
+		target_squad.count -= 1
+		if target_squad.count <= 0 and int(target_squad.get("wounded", 0)) <= 0:
+			squads.erase(target_squad)
+		add_disciple(to_id, 1)
 	reputation += 2
 	chronicle.append("[晋升] 1 名%s突破境界，晋升为【%s】。" % [from_def.name, UNIT_DEFS[to_id].name])
 	state_changed.emit()
@@ -1164,42 +1258,72 @@ func promote_disciple(from_id: String, to_id: String) -> String:
 
 func heal_wounded(heal_count: int = 99) -> int:
 	var healed := 0
-	for s in squads:
-		var w: int = int(s.get("wounded", 0))
-		if w > 0:
-			var take := mini(w, heal_count - healed)
-			s.wounded = w - take
-			s.count = int(s.count) + take
-			healed += take
+	for d in sect_roster:
+		if bool(d.get("wounded", false)):
+			d["wounded"] = false
+			healed += 1
 			if healed >= heal_count:
 				break
 	if healed > 0:
+		sync_squads_from_roster()
 		state_changed.emit()
 	return healed
 
-func gain_battle_rewards(won: bool, enemy_group: Dictionary, ally_losses_by_uid: Dictionary, kills: int) -> Dictionary:
+func gain_battle_rewards(won: bool, enemy_group: Dictionary, ally_losses_by_uid: Dictionary, kills: int, ally_roster_dmg: Dictionary = {}, lost_roster_ids: Array = []) -> Dictionary:
 	last_battle_won = won
-	var bty := get_active_beauty_bonuses()
-	var lin := get_lineage_bonuses()
+	var bty: Dictionary = get_active_beauty_bonuses()
+	var lin: Dictionary = get_lineage_bonuses()
 	var is_tower: bool = bool(enemy_group.get("is_tower", false))
 	var rescue_rate := 0.28 + float(destiny.get("heal_bonus", 0.0)) + float(spirit_root.get("heal_bonus", 0.0)) + float(spell_levels.get("immortal_body", 0)) * 0.10 + float(bty.get("heal_bonus", 0.0))
 	if is_tower:
 		rescue_rate = minf(0.95, rescue_rate + 0.45)
+	rescue_rate = clampf(rescue_rate, 0.0, 0.95)
+	var lost_rid_set: Dictionary = {}
+	for lrid in lost_roster_ids:
+		var s_id := str(lrid)
+		if s_id != "":
+			lost_rid_set[s_id] = true
 	var total_dead := 0
 	var total_rescued := 0
 	for uid in ally_losses_by_uid:
 		var lost: int = int(ally_losses_by_uid[uid])
 		if lost <= 0:
 			continue
-		var rescued := int(round(float(lost) * rescue_rate)) if won else 0
+		var rescued := mini(lost, int(round(float(lost) * rescue_rate))) if won else 0
 		var dead := lost - rescued
 		total_dead += dead
 		total_rescued += rescued
-		for s in squads:
-			if s.unit_id == uid:
-				s.count = maxi(0, int(s.count) - lost)
-				s.wounded = int(s.get("wounded", 0)) + rescued
-				break
+		var r_left := rescued
+		var d_left := dead
+		# 第一轮：优先按战中实际阵亡的 roster_id 结算重伤/阵亡
+		if not lost_rid_set.is_empty():
+			for i in range(sect_roster.size() - 1, -1, -1):
+				var rd: Dictionary = sect_roster[i]
+				var rid_str := str(rd.get("id", ""))
+				if str(rd.unit_id) == uid and not bool(rd.get("wounded", false)) and lost_rid_set.has(rid_str):
+					lost_rid_set.erase(rid_str)
+					if d_left > 0:
+						sect_roster.remove_at(i)
+						d_left -= 1
+					elif r_left > 0:
+						rd["wounded"] = true
+						r_left -= 1
+					if d_left <= 0 and r_left <= 0:
+						break
+		# 第二轮：若有未绑定 roster_id 的兜底补齐
+		if d_left > 0 or r_left > 0:
+			for i in range(sect_roster.size() - 1, -1, -1):
+				var rd: Dictionary = sect_roster[i]
+				if str(rd.unit_id) == uid and not bool(rd.get("wounded", false)):
+					if d_left > 0:
+						sect_roster.remove_at(i)
+						d_left -= 1
+					elif r_left > 0:
+						rd["wounded"] = true
+						r_left -= 1
+					if d_left <= 0 and r_left <= 0:
+						break
+	sync_squads_from_roster()
 
 	var loot_mult := 1.0 + float(destiny.get("loot_bonus", 0.0))
 	var stones := int(float(enemy_group.get("reward_stones", 150)) * loot_mult) if won else 0
@@ -1224,6 +1348,36 @@ func gain_battle_rewards(won: bool, enemy_group: Dictionary, ally_losses_by_uid:
 	var squad_xp := int(float(50 + kills * 10) * (1.0 + float(preach_lv - 1) * 0.15))
 	for s in squads:
 		s.xp = int(s.xp) + squad_xp
+
+	# 个体弟子按战斗输出占比结算修为与功勋（分母与实际获奖的非重伤弟子严格一致）
+	var active_dmg_sum := 0.0
+	var active_count := 0
+	for d in sect_roster:
+		if bool(d.get("wounded", false)):
+			continue
+		active_count += 1
+		active_dmg_sum += float(ally_roster_dmg.get(str(d.id), 0))
+	var roster_contrib: Array[Dictionary] = []
+	for d in sect_roster:
+		if bool(d.get("wounded", false)):
+			continue
+		var rid := str(d.id)
+		var raw_dmg := float(ally_roster_dmg.get(rid, 0))
+		var share := (raw_dmg / active_dmg_sum) if active_dmg_sum > 0.0 else (1.0 / maxf(1.0, float(active_count)))
+		var d_qi := int(round((22.0 + float(kills) * 4.0) * (0.45 + share * 2.8)))
+		var d_merit := int(round((16.0 + (34.0 if won else 8.0)) * (0.35 + share * 3.2)))
+		d["qi"] = int(d.get("qi", 0)) + d_qi
+		d["merit"] = int(d.get("merit", 0)) + d_merit
+		d["total_dmg"] = int(d.get("total_dmg", 0)) + int(ally_roster_dmg.get(rid, 0))
+		d["battles"] = int(d.get("battles", 0)) + 1
+		if int(ally_roster_dmg.get(rid, 0)) > 0:
+			roster_contrib.append({
+				"name": str(d.name), "share_pct": int(round(share * 100.0)),
+				"gain_qi": d_qi, "gain_merit": d_merit, "dmg": int(ally_roster_dmg[rid])
+			})
+	roster_contrib.sort_custom(func(a: Dictionary, b: Dictionary): return int(a.dmg) > int(b.dmg))
+	if roster_contrib.size() > 4:
+		roster_contrib = roster_contrib.slice(0, 4)
 
 	var dropped_items: Array[String] = []
 	if won:
@@ -1266,7 +1420,7 @@ func gain_battle_rewards(won: bool, enemy_group: Dictionary, ally_losses_by_uid:
 	return {
 		"stones": stones, "qi": gain_qi, "squad_xp": squad_xp, "rep": rep,
 		"dead": total_dead, "rescued": total_rescued, "kills": kills,
-		"loot": dropped_items
+		"loot": dropped_items, "roster_contrib": roster_contrib
 	}
 
 func advance_time(minutes_delta: float) -> void:
@@ -1391,7 +1545,7 @@ func save_to_slot(slot: int) -> bool:
 		"day_minutes": day_minutes, "day_count": day_count, "month_count": month_count, "year_count": year_count,
 		"chronicle": chronicle, "spell_levels": spell_levels,
 		"equipped": equipped, "artifact_refine": artifact_refine,
-		"inventory": inventory, "squads": squads,
+		"inventory": inventory, "squads": squads, "sect_roster": sect_roster, "next_roster_id": _next_roster_id,
 		"world_pos": [world_pos.x, world_pos.y], "world_wave": world_wave,
 		"quests": quests, "bounties": bounties, "controlled_veins": controlled_veins,
 		"sect_halls": sect_halls, "tribulation_pity": tribulation_pity
@@ -1469,6 +1623,23 @@ func load_from_slot(slot: int) -> bool:
 	squads.clear()
 	for sq in d.get("squads", []):
 		squads.append(sq)
+	var sr_arr: Variant = d.get("sect_roster", [])
+	_next_roster_id = int(d.get("next_roster_id", 1))
+	if typeof(sr_arr) == TYPE_ARRAY and (sr_arr as Array).size() > 0:
+		sect_roster.clear()
+		for rd in sr_arr:
+			sect_roster.append(rd)
+		sync_squads_from_roster()
+	else:
+		sect_roster.clear()
+		for sq in squads:
+			for _k in range(int(sq.get("count", 0))):
+				sect_roster.append(_make_roster_disciple(str(sq.unit_id)))
+			for _w in range(int(sq.get("wounded", 0))):
+				var wd := _make_roster_disciple(str(sq.unit_id))
+				wd["wounded"] = true
+				sect_roster.append(wd)
+		sync_squads_from_roster()
 	var wp: Array = d.get("world_pos", [560, 420])
 	world_pos = Vector2(float(wp[0]), float(wp[1]))
 	world_target = world_pos
@@ -2253,7 +2424,11 @@ func assign_recruited_disciple(recruit_res: Dictionary, dest_unit_id: String) ->
 		return "蓝品凡骨尚不足以直入内门，请先拜入外门修行"
 	if not UNIT_DEFS.has(dest_unit_id):
 		return "未知宗门编制"
-	add_disciple(dest_unit_id, 1)
+	var tr_n := str(recruit_res.get("trait", {}).get("name", ""))
+	var pkey := str(recruit_res.get("portrait", "portrait_male"))
+	var dname := str(recruit_res.get("name", "新晋弟子"))
+	sect_roster.append(_make_roster_disciple(dest_unit_id, dname, str(tier.id), pkey, tr_n))
+	sync_squads_from_roster()
 	pending_recruit_res = {}
 	quests["recruit_10"] = true
 	var b_qi := int(tier.get("bonus_qi", 0))
@@ -2263,7 +2438,6 @@ func assign_recruited_disciple(recruit_res: Dictionary, dest_unit_id: String) ->
 	reputation += b_rep
 	skill_points += b_pts
 	var uname := str(UNIT_DEFS[dest_unit_id].name)
-	var dname := str(recruit_res.get("name", "新晋弟子"))
 	var bonus_parts: Array[String] = []
 	if b_qi > 0:
 		bonus_parts.append("修为 +%d" % b_qi)
@@ -2277,3 +2451,92 @@ func assign_recruited_disciple(recruit_res: Dictionary, dest_unit_id: String) ->
 	])
 	state_changed.emit()
 	return "【%s】%s 已正式编入【%s】%s！" % [str(tier.short), dname, uname, b_txt]
+
+# ==================== 个体弟子突破、升降级与功勋晋升 ====================
+
+func breakthrough_roster_disciple(rid: String) -> String:
+	var d := get_roster_disciple(rid)
+	if d.is_empty():
+		return "未找到该弟子"
+	var cur_r := int(d.get("realm_idx", 0))
+	if cur_r >= REALMS.size() - 1:
+		return "%s 已达化神圆满绝巅" % str(d.name)
+	var req_qi := int(REALMS[cur_r].req_qi)
+	var req_merit := 30
+	if int(d.get("qi", 0)) < req_qi:
+		return "%s 个人修为不足（需 %d/%d）" % [str(d.name), int(d.get("qi", 0)), req_qi]
+	if int(d.get("merit", 0)) < req_merit:
+		return "%s 战功功勋不足（需 %d 功勋）" % [str(d.name), req_merit]
+	d["qi"] = int(d.get("qi", 0)) - req_qi
+	d["merit"] = int(d.get("merit", 0)) - req_merit
+	d["realm_idx"] = cur_r + 1
+	d["lifespan"] = int(d.get("lifespan", 120)) + 40
+	var nr_name := str(REALMS[cur_r + 1].name)
+	chronicle.append("[弟子突破] %s 凭战功踏破桎梏，证入【%s】，寿限增至 %d 载！" % [str(d.name), nr_name, int(d["lifespan"])])
+	state_changed.emit()
+	return "%s 成功突破至【%s】，寿限 +40 年！" % [str(d.name), nr_name]
+
+func promote_roster_to_inner(rid: String, target_uid: String) -> String:
+	var d := get_roster_disciple(rid)
+	if d.is_empty():
+		return "未找到该弟子"
+	if str(d.get("unit_id", "")) != "outer_disciple":
+		return "仅外门弟子需晋升内门"
+	if not (str(d.get("talent_id", "blue")) in ["purple", "gold", "red"]):
+		return "蓝品凡骨尚不足以入内门（需紫品及以上天资）"
+	if not (target_uid in ["inner_sword", "inner_tank", "inner_talisman"]):
+		return "无效的内门编制"
+	var req_merit := 80
+	if int(d.get("merit", 0)) < req_merit:
+		return "功勋不足（升入内门需 %d 功勋）" % req_merit
+	d["merit"] = int(d.get("merit", 0)) - req_merit
+	d["unit_id"] = target_uid
+	sync_squads_from_roster()
+	var uname := str(UNIT_DEFS[target_uid].name)
+	chronicle.append("[宗门晋升] 外门弟子 %s 屡立战功，正式晋升为【%s】！" % [str(d.name), uname])
+	state_changed.emit()
+	return "%s 凭战功正式升为【%s】！" % [str(d.name), uname]
+
+func demote_roster_to_outer(rid: String) -> String:
+	var d := get_roster_disciple(rid)
+	if d.is_empty():
+		return "未找到该弟子"
+	if str(d.get("unit_id", "")) == "outer_disciple":
+		return "已是外门弟子"
+	var old_name := str(UNIT_DEFS.get(str(d.unit_id), {}).get("name", "弟子"))
+	d["unit_id"] = "outer_disciple"
+	sync_squads_from_roster()
+	chronicle.append("[宗门调任] %s 由【%s】降调为外门弟子重历修行。" % [str(d.name), old_name])
+	state_changed.emit()
+	return "已将 %s 降级为【外门弟子】。" % str(d.name)
+
+func get_next_elder_rank(cur_uid: String) -> Dictionary:
+	if cur_uid in ["outer_disciple", "inner_sword", "inner_tank", "inner_talisman"]:
+		return {"uid": "outer_elder", "name": "外门长老", "merit": 160, "req_realm": 1}
+	elif cur_uid == "outer_elder":
+		return {"uid": "inner_elder", "name": "内门长老", "merit": 260, "req_realm": 2}
+	elif cur_uid == "inner_elder":
+		return {"uid": "guardian_elder", "name": "护法长老", "merit": 400, "req_realm": 3}
+	elif cur_uid == "guardian_elder":
+		return {"uid": "ancestor", "name": "太上老祖", "merit": 600, "req_realm": 4}
+	return {}
+
+func promote_roster_to_elder(rid: String) -> String:
+	var d := get_roster_disciple(rid)
+	if d.is_empty():
+		return "未找到该弟子"
+	var nxt := get_next_elder_rank(str(d.get("unit_id", "")))
+	if nxt.is_empty():
+		return "%s 已位列太上老祖尊位" % str(d.name)
+	var req_r := int(nxt.req_realm)
+	var req_m := int(nxt.merit)
+	if int(d.get("realm_idx", 0)) < req_r:
+		return "境界未达【%s】，无法封授【%s】" % [str(REALMS[req_r].name), str(nxt.name)]
+	if int(d.get("merit", 0)) < req_m:
+		return "功勋不足（封授【%s】需 %d 功勋）" % [str(nxt.name), req_m]
+	d["merit"] = int(d.get("merit", 0)) - req_m
+	d["unit_id"] = str(nxt.uid)
+	sync_squads_from_roster()
+	chronicle.append("[宗门封授] %s 战功赫赫，正式升职为【%s】！" % [str(d.name), str(nxt.name)])
+	state_changed.emit()
+	return "%s 正式升职为【%s】！" % [str(d.name), str(nxt.name)]

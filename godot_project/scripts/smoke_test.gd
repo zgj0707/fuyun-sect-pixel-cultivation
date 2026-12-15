@@ -252,6 +252,70 @@ func _init() -> void:
 	assert(not tray_c.is_rolling(), "DiceTrayCanvas did not settle within 6s")
 	tray_c.queue_free()
 
+	# 10. v2.0.0 弟子个体名册 + 伤害占比功勋与修为奖励 + 突破/晋升/降级测试
+	gs.new_game_defaults()
+	assert(gs.sect_roster.size() >= 2, "sect_roster should be seeded on new game")
+	var r_hi: Dictionary = gs.sect_roster[0]
+	var r_lo: Dictionary = gs.sect_roster[1]
+	var rid_hi: String = str(r_hi.get("id", ""))
+	var rid_lo: String = str(r_lo.get("id", ""))
+	var qi_hi_before: int = int(r_hi.get("qi", 0))
+	var merit_hi_before: int = int(r_hi.get("merit", 0))
+	var qi_lo_before: int = int(r_lo.get("qi", 0))
+	var merit_lo_before: int = int(r_lo.get("merit", 0))
+	var enemy_g: Dictionary = {"name": "幽冥妖群", "tier": 1, "reward_stones": 80, "reward_qi": 60}
+	var rew: Dictionary = gs.gain_battle_rewards(true, enemy_g, {}, 2, {rid_hi: 900, rid_lo: 100})
+	var r_hi_after: Dictionary = gs.get_roster_disciple(rid_hi)
+	var r_lo_after: Dictionary = gs.get_roster_disciple(rid_lo)
+	assert(int(r_hi_after.get("qi", 0)) - qi_hi_before > int(r_lo_after.get("qi", 0)) - qi_lo_before, "High-DPS disciple should earn more qi")
+	assert(int(r_hi_after.get("merit", 0)) - merit_hi_before > int(r_lo_after.get("merit", 0)) - merit_lo_before, "High-DPS disciple should earn more merit")
+	var contrib_arr: Array = rew.get("roster_contrib", [])
+	assert(contrib_arr.size() >= 2, "roster_contrib should record both combatants")
+
+	# 精准阵亡扣减测试：指定 rid_lo 阵亡时，rid_lo 必须被移除而 rid_hi 保留
+	var lo_uid: String = str(r_lo_after.get("unit_id", "outer_disciple"))
+	gs.gain_battle_rewards(false, enemy_g, {lo_uid: 1}, 0, {rid_hi: 500, rid_lo: 100}, [rid_lo])
+	assert(gs.get_roster_disciple(rid_lo).is_empty(), "Exact lost roster_id should be removed on death")
+	assert(not gs.get_roster_disciple(rid_hi).is_empty(), "Surviving roster_id must remain")
+
+	# promote_disciple 不应净增名册人数
+	var roster_cnt_before: int = gs.sect_roster.size()
+	gs.spirit_stones += 500
+	for sq in gs.squads:
+		sq["xp"] = 999
+	gs.promote_disciple("outer_disciple", "inner_sword")
+	assert(gs.sect_roster.size() == roster_cnt_before, "promote_disciple must not duplicate disciple in sect_roster")
+
+	# 蓝品不可进内门，紫品+80功勋可进内门，160功勋+练气后期(或筑基)可升长老，降级回外门，突破+40寿元
+	var blue_d: Dictionary = gs._make_roster_disciple("outer_disciple", "蓝品测试", "blue", "portrait_male", "剑心通明")
+	gs.sect_roster.append(blue_d)
+	var blue_rid: String = str(blue_d.get("id", ""))
+	blue_d["merit"] = 120
+	assert(gs.promote_roster_to_inner(blue_rid, "inner_sword").find("紫") >= 0 or gs.promote_roster_to_inner(blue_rid, "inner_sword").find("内门") >= 0, "Blue disciple should be blocked from inner")
+	assert(str(gs.get_roster_disciple(blue_rid).get("unit_id", "")) == "outer_disciple", "Blue disciple must stay outer")
+
+	var purp_d: Dictionary = gs._make_roster_disciple("outer_disciple", "紫品测试", "purple", "portrait_female", "剑心通明")
+	gs.sect_roster.append(purp_d)
+	var purp_rid: String = str(purp_d.get("id", ""))
+	purp_d["qi"] = 999
+	purp_d["merit"] = 300
+	var ls_before: int = int(purp_d.get("lifespan", 0))
+	var bt_msg: String = gs.breakthrough_roster_disciple(purp_rid)
+	assert(int(gs.get_roster_disciple(purp_rid).get("realm_idx", 0)) == 1, "Disciple breakthrough failed: " + bt_msg)
+	assert(int(gs.get_roster_disciple(purp_rid).get("lifespan", 0)) == ls_before + 40, "Breakthrough should add +40 lifespan")
+	var in_msg: String = gs.promote_roster_to_inner(purp_rid, "inner_sword")
+	assert(str(gs.get_roster_disciple(purp_rid).get("unit_id", "")) == "inner_sword", "Purple promote to inner failed: " + in_msg)
+	var el_msg: String = gs.promote_roster_to_elder(purp_rid)
+	assert(str(gs.get_roster_disciple(purp_rid).get("unit_id", "")) == "outer_elder", "Promote to elder failed: " + el_msg)
+	var dm_msg: String = gs.demote_roster_to_outer(purp_rid)
+	assert(str(gs.get_roster_disciple(purp_rid).get("unit_id", "")) == "outer_disciple", "Demote to outer failed: " + dm_msg)
+	gs.sync_squads_from_roster()
+	var outer_cnt: int = 0
+	for sq in gs.squads:
+		if str(sq.get("unit_id", "")) == "outer_disciple":
+			outer_cnt += int(sq.get("count", 0))
+	assert(outer_cnt >= 1, "sync_squads_from_roster should keep outer_disciple count synced")
+
 	for _tmp in ["user://_smoke_save_1.json", "user://_smoke_save_2.json", "user://_smoke_settings.json"]:
 		if FileAccess.file_exists(_tmp):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(_tmp))

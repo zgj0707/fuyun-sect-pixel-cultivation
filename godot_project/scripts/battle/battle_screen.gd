@@ -63,9 +63,11 @@ var _beauty_skill_cd: float = 0.0
 var _tower_thunder_t: float = 4.5
 var _hitstop_timer: float = 0.0
 var _ally_losses_by_uid: Dictionary = {}
+var _lost_roster_ids: Array[String] = []
 var _enemy_kills: int = 0
 var _flank_kills: int = 0
 var _ally_stats_dmg: Dictionary = {}
+var _ally_roster_dmg: Dictionary = {}
 var _enemy_stats_dmg: Dictionary = {}
 var _squad_cards: Dictionary = {}
 var _squad_order_keys: Array[String] = ["all"]
@@ -146,8 +148,10 @@ func _make_unit_dict(id: String, uid: String, u_name: String, team: String, is_l
 func _spawn_units() -> void:
 	_canvas.units.clear()
 	_ally_stats_dmg.clear()
+	_ally_roster_dmg.clear()
 	_enemy_stats_dmg.clear()
 	_ally_losses_by_uid.clear()
+	_lost_roster_ids.clear()
 	_squad_order_keys = ["all"]
 
 	var tb := GameState.get_tower_bonuses()
@@ -180,24 +184,35 @@ func _spawn_units() -> void:
 		var def: Dictionary = GameState.UNIT_DEFS[uid]
 		_ally_stats_dmg[uid] = {"name": def.name, "total": cnt, "losses": 0, "dmg": 0}
 		_ally_losses_by_uid[uid] = 0
+		var uid_rosters: Array[Dictionary] = []
+		for rd in GameState.sect_roster:
+			if str(rd.unit_id) == uid and not bool(rd.get("wounded", false)):
+				uid_rosters.append(rd)
 		for i in range(cnt):
+			var rd_entry: Dictionary = uid_rosters[i] if i < uid_rosters.size() else {}
+			var r_realm := int(rd_entry.get("realm_idx", 0))
+			var t_id := str(rd_entry.get("talent_id", "blue"))
+			var talent_mult := 1.24 if t_id == "red" else (1.14 if t_id == "gold" else (1.06 if t_id == "purple" else 1.0))
+			var personal_mult := (1.0 + float(r_realm) * 0.08) * talent_mult
 			var base_x := 500.0 if def.role == "tank" else (410.0 if def.role == "sword" else 330.0)
 			var slot := Vector2(base_x - float(int(i / 5)) * 46.0, 210.0 + float(i % 5) * 54.0)
-			var hp_mult := 1.0 + float(GameState.spell_levels.get("body_forge", 0)) * 0.05 + float(GameState.spirit_root.get("hp_pct", 0.0)) + float(lin.get("hp_pct", 0.0)) + float(bty.get("hp_pct", 0.0)) + float(res.get("hp_pct", 0.0)) + float(tb.get("hp_pct", 0.0)) + float(tsyn.get("hp_pct", 0.0))
+			var hp_mult := (1.0 + float(GameState.spell_levels.get("body_forge", 0)) * 0.05 + float(GameState.spirit_root.get("hp_pct", 0.0)) + float(lin.get("hp_pct", 0.0)) + float(bty.get("hp_pct", 0.0)) + float(res.get("hp_pct", 0.0)) + float(tb.get("hp_pct", 0.0)) + float(tsyn.get("hp_pct", 0.0))) * personal_mult
 			if GameState.destiny.id == "xuangui":
 				hp_mult += 0.12
 			var max_hp := int(float(def.hp) * hp_mult)
-			var atk_mult := 1.0 + float(lin.get("atk_pct", 0.0)) + float(bty.get("atk_pct", 0.0)) + float(res.get("atk_pct", 0.0)) + float(tb.get("all_atk_pct", 0.0)) + float(tsyn.get("atk_pct", 0.0)) + float(grand_lv) * 0.06
+			var atk_mult := (1.0 + float(lin.get("atk_pct", 0.0)) + float(bty.get("atk_pct", 0.0)) + float(res.get("atk_pct", 0.0)) + float(tb.get("all_atk_pct", 0.0)) + float(tsyn.get("atk_pct", 0.0)) + float(grand_lv) * 0.06) * personal_mult
 			if def.role == "sword":
 				atk_mult += float(tb.get("sword_atk_pct", 0.0))
 			var unit_atk := int(round(float(def.atk) * atk_mult))
 			var unit_def := int(def.def) + int(GameState.spell_levels.get("iron_armor", 0)) * 3 + int(lin.get("def_flat", 0)) + int(tb.get("all_def_flat", 0)) + grand_lv * 2
 			var u_d := _make_unit_dict(
-				"%s_%d" % [uid, i], uid, def.name, "ally", false, def.role, float(def.range),
+				"%s_%d" % [uid, i], uid, str(rd_entry.get("name", def.name)), "ally", false, def.role, float(def.range),
 				max_hp, unit_atk, unit_def,
 				float(def.speed), float(def.interval) / extra_spd_mult, slot, 1
 			)
 			u_d["shield_hp"] = float(max_hp) * shield_pct
+			if not rd_entry.is_empty():
+				u_d["roster_id"] = str(rd_entry.id)
 			_canvas.units.append(u_d)
 
 	var wscale: float = float(_enemy_group.get("wave_scale", 1.0))
@@ -1390,6 +1405,9 @@ func _apply_damage(target: Dictionary, raw_dmg: float, source: Variant, is_crit:
 		target.knock = push
 		if source.team == "ally" and _ally_stats_dmg.has(source.unit_id):
 			_ally_stats_dmg[source.unit_id].dmg += int(dmg)
+			var rid := str(source.get("roster_id", ""))
+			if rid != "":
+				_ally_roster_dmg[rid] = int(_ally_roster_dmg.get(rid, 0)) + int(dmg)
 		elif source.team == "enemy" and _enemy_stats_dmg.has(source.unit_id):
 			_enemy_stats_dmg[source.unit_id].dmg += int(dmg)
 
@@ -1418,6 +1436,9 @@ func _apply_damage(target: Dictionary, raw_dmg: float, source: Variant, is_crit:
 		if target.team == "ally":
 			if not target.is_leader:
 				_ally_losses_by_uid[target.unit_id] = int(_ally_losses_by_uid.get(target.unit_id, 0)) + 1
+				var trid := str(target.get("roster_id", ""))
+				if trid != "":
+					_lost_roster_ids.append(trid)
 			_ally_heart = maxf(0.0, _ally_heart - 4.0)
 			if _ally_stats_dmg.has(target.unit_id):
 				_ally_stats_dmg[target.unit_id].losses += 1
@@ -1489,7 +1510,7 @@ func _update_hud_numbers(delta: float = 0.016) -> void:
 func _finish_battle(won: bool) -> void:
 	_set_phase("ended")
 	AudioMgr.play_sfx("victory" if won else "defeat", -4.0, 0.0)
-	var rewards := GameState.gain_battle_rewards(won, _enemy_group, _ally_losses_by_uid, _enemy_kills)
+	var rewards: Dictionary = GameState.gain_battle_rewards(won, _enemy_group, _ally_losses_by_uid, _enemy_kills, _ally_roster_dmg, _lost_roster_ids)
 	_show_summary_modal(won, rewards)
 
 func _show_summary_modal(won: bool, rewards: Dictionary) -> void:
@@ -1560,6 +1581,19 @@ func _show_summary_modal(won: bool, rewards: Dictionary) -> void:
 			var row := Label.new()
 			row.text = "%-10s  参战 %d  阵亡 %d  总伤害 %d" % [st.name, st.total, st.losses, st.dmg]
 			bv.add_child(row)
+		if side[0] == "我方战损与战功" and rewards.get("roster_contrib", []).size() > 0:
+			bv.add_child(InkTheme.make_divider())
+			var ct_lbl := Label.new()
+			ct_lbl.text = "输出战功榜（按伤害占比获修为与功勋）："
+			ct_lbl.add_theme_color_override("font_color", InkTheme.JADE_LIGHT)
+			bv.add_child(ct_lbl)
+			for rc in rewards.get("roster_contrib", []):
+				var cr := InkTheme.make_rich(
+					"[color=#e4be73]%s[/color]  输出占比 [color=#ff665c]%d%%[/color]  修为 [color=#6eb5a0]+%d[/color]  功勋 [color=#f2c96b]+%d[/color]" % [
+						str(rc.name), int(rc.share_pct), int(rc.gain_qi), int(rc.gain_merit)
+					], 13
+				)
+				bv.add_child(cr)
 
 	var bot_row := HBoxContainer.new()
 	bot_row.alignment = BoxContainer.ALIGNMENT_END
