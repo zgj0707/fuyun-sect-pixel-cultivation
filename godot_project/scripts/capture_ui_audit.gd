@@ -152,6 +152,44 @@ func _init() -> void:
 	sd2._show_current_line()
 	sd2._advance_line()
 	await _snap("17_story_beauty.png")
+	for c in world3._modal_layer.get_children():
+		c.queue_free()
+
+	# 15. v1.5.0 城池赶路/灵阵传送确认弹窗 + 青云坊市(含城池立绘与每日行情) + 统一设置中心 + 红颜盛装
+	var qy_s: Dictionary = {}
+	for sd_item in gs.settlements:
+		if str(sd_item.id) == "qingyun_market":
+			qy_s = sd_item
+			break
+	if not qy_s.is_empty():
+		world3._on_settlement_clicked(qy_s)
+		await create_timer(0.25).timeout
+		await _snap("19_city_travel_confirm.png")
+		for c in world3._modal_layer.get_children():
+			c.queue_free()
+
+		world3._open_settlement(qy_s)
+		await create_timer(0.25).timeout
+		await _snap("20_city_qingyun_market.png")
+		for c in world3._modal_layer.get_children():
+			c.queue_free()
+
+	world3._open_save_menu("mode")
+	await create_timer(0.25).timeout
+	await _snap("21_settings_hub.png")
+	for c in world3._modal_layer.get_children():
+		c.queue_free()
+
+	gs.beauties_state["su_qingli"] = {
+		"met": true, "unlocked": true, "affinity": 120, "dual_day": -1,
+		"bonded_story_done": true, "use_bonded_skin": true
+	}
+	gs.active_beauty_id = "su_qingli"
+	world3._open_manage_modal("beauty")
+	await create_timer(0.25).timeout
+	await _snap("22_beauty_bonded.png")
+	for c in world3._modal_layer.get_children():
+		c.queue_free()
 
 	print("AUDIT_CAPTURE_DONE")
 	quit()

@@ -189,6 +189,139 @@ const STORIES := [
 				"reward": {"beauty_id": "bai_yaoyao", "affinity": 20, "skill_points": 1}
 			}
 		]
+	},
+	{
+		"id": "story_meet_su_qingli",
+		"title": "寒潭初遇剑仙",
+		"category": "红颜相识",
+		"beauty_meet_id": "su_qingli",
+		"bg": "bg_story_sect",
+		"left_portrait": "portrait_male",
+		"right_portrait": "portrait_su_qingli",
+		"lines": [
+			{"side": "right", "speaker": "苏清璃", "text": "青云峰外魔雾渐浓，尔等浮云宗弟子倒还有几分剑骨气节。"},
+			{"side": "left", "speaker": "掌门", "text": "原来是青云冷月剑仙驾临。浮云宗虽处微末，却绝不向妖邪低头。"},
+			{"side": "right", "speaker": "苏清璃", "text": "既如此，待你宗门战力大成之际，备剑礼相邀，我自愿入浮云宗并肩御敌。"}
+		],
+		"choices": [
+			{"label": "以礼相敬 铭记剑仙之约 (灵石 +80)", "reward": {"stones": 80, "dao_heart": 4}},
+			{"label": "请教剑意 受益匪浅 (修为 +50)", "reward": {"qi": 50}}
+		]
+	},
+	{
+		"id": "story_bond_su_qingli",
+		"title": "冷月同心大典",
+		"category": "红颜同心",
+		"beauty_bond_id": "su_qingli",
+		"bg": "bg_story_sect",
+		"left_portrait": "portrait_male",
+		"right_portrait": "portrait_su_qingli_bonded",
+		"lines": [
+			{"side": "right", "speaker": "苏清璃", "text": "昔日只道剑道孤清，如今与你并肩听松看云，方知红尘亦有不负卿之道。"},
+			{"side": "left", "speaker": "掌门", "text": "清璃换上这身凤钗仙袍，更胜九天明月。今日便以宗门古阵为证，永结同心。"}
+		],
+		"choices": [
+			{"label": "执剑誓约 觉醒道侣盛装与共鸣 (苏清璃好感 +30 悟道点 +1)", "reward": {"beauty_id": "su_qingli", "affinity": 30, "skill_points": 1}}
+		]
+	},
+	{
+		"id": "story_meet_yun_zhi",
+		"title": "百草谷初逢",
+		"category": "红颜相识",
+		"beauty_meet_id": "yun_zhi",
+		"bg": "bg_story_sect",
+		"left_portrait": "portrait_male",
+		"right_portrait": "portrait_yun_zhi",
+		"lines": [
+			{"side": "right", "speaker": "云芷", "text": "山门弟子征战伤损频仍，单靠寻常金疮药可不够，需得山门丹火长明才行。"},
+			{"side": "left", "speaker": "掌门", "text": "云芷姑娘丹道通神，我宗定当扩建炼丹阁、勤修丹道，再请姑娘入宗主持百草园。"}
+		],
+		"choices": [
+			{"label": "获赠初见灵草 谢过圣女指点 (九叶灵草×1)", "reward": {"item_id": "spirit_herb", "item_cnt": 1}},
+			{"label": "记下丹方要诀 稳固心神 (道心 +6)", "reward": {"dao_heart": 6}}
+		]
+	},
+	{
+		"id": "story_bond_yun_zhi",
+		"title": "青莲同心誓",
+		"category": "红颜同心",
+		"beauty_bond_id": "yun_zhi",
+		"bg": "bg_story_sect",
+		"left_portrait": "portrait_male",
+		"right_portrait": "portrait_yun_zhi_bonded",
+		"lines": [
+			{"side": "right", "speaker": "云芷", "text": "百草园的并蒂青莲今夜绽放了，换上这身霞帔，往后浮云宗便是我的家。"},
+			{"side": "left", "speaker": "掌门", "text": "得妻如此，山门弟子皆有福泽。"}
+		],
+		"choices": [
+			{"label": "同心共誓 觉醒圣女盛装 (云芷好感 +30 悟道残页 +1)", "reward": {"beauty_id": "yun_zhi", "affinity": 30, "dao_pages": 1}}
+		]
+	},
+	{
+		"id": "story_meet_lin_wanzhao",
+		"title": "古塔星象初会",
+		"category": "红颜相识",
+		"beauty_meet_id": "lin_wanzhao",
+		"bg": "bg_story_tower",
+		"left_portrait": "portrait_male",
+		"right_portrait": "portrait_lin_wanzhao",
+		"lines": [
+			{"side": "right", "speaker": "林晚照", "text": "镇妖古塔星轨紊乱，非破至第四层不可重定天机罗盘。你若能破塔而出，我便随你入宗。"},
+			{"side": "left", "speaker": "掌门", "text": "一言为定，待我破开四层妖阵再来迎请姑娘。"}
+		],
+		"choices": [
+			{"label": "领受星盘指引 (灵石 +90)", "reward": {"stones": 90}},
+			{"label": "参悟阵纹奥秘 (修为 +55)", "reward": {"qi": 55}}
+		]
+	},
+	{
+		"id": "story_bond_lin_wanzhao",
+		"title": "星河共命盘",
+		"category": "红颜同心",
+		"beauty_bond_id": "lin_wanzhao",
+		"bg": "bg_story_tower",
+		"left_portrait": "portrait_male",
+		"right_portrait": "portrait_lin_wanzhao_bonded",
+		"lines": [
+			{"side": "right", "speaker": "林晚照", "text": "星盘推演千万遍，原来命定之人就在浮云山巅。这身星冠华服，只为你一人而着。"},
+			{"side": "left", "speaker": "掌门", "text": "星河为证，共赴长生大道。"}
+		],
+		"choices": [
+			{"label": "星辉同心 觉醒星冠盛装 (林晚照好感 +30 悟道残页 +1)", "reward": {"beauty_id": "lin_wanzhao", "affinity": 30, "dao_pages": 1}}
+		]
+	},
+	{
+		"id": "story_meet_bai_yaoyao",
+		"title": "青丘迷雾逢狐",
+		"category": "红颜相识",
+		"beauty_meet_id": "bai_yaoyao",
+		"bg": "bg_story_tower",
+		"left_portrait": "portrait_male",
+		"right_portrait": "portrait_bai_yaoyao",
+		"lines": [
+			{"side": "right", "speaker": "白夭夭", "text": "小道长修为还浅，可别急着招惹青丘灵契呀。等你筑基有成、集齐三枚同心玉佩再来找我吧！"},
+			{"side": "left", "speaker": "掌门", "text": "定不负姑娘之约。"}
+		],
+		"choices": [
+			{"label": "收下青丘小礼 (灵石 +100)", "reward": {"stones": 100}},
+			{"label": "稳守灵台清明 (道心 +8)", "reward": {"dao_heart": 8}}
+		]
+	},
+	{
+		"id": "story_bond_bai_yaoyao",
+		"title": "红莲九尾誓",
+		"category": "红颜同心",
+		"beauty_bond_id": "bai_yaoyao",
+		"bg": "bg_story_tower",
+		"left_portrait": "portrait_male",
+		"right_portrait": "portrait_bai_yaoyao_bonded",
+		"lines": [
+			{"side": "right", "speaker": "白夭夭", "text": "九尾盛装穿起来可真费神，不过看在你这么有诚意的份上，以后本姑娘可就赖在浮云宗不走啦！"},
+			{"side": "left", "speaker": "掌门", "text": "求之不得，有夭夭同行，何惧九霄风波。"}
+		],
+		"choices": [
+			{"label": "永结青丘同心 觉醒九尾盛装 (白夭夭好感 +30 悟道点 +1)", "reward": {"beauty_id": "bai_yaoyao", "affinity": 30, "skill_points": 1}}
+		]
 	}
 ]
 

@@ -30,6 +30,12 @@ var _travel_event_dist: float = 0.0
 var _chase_enemy_id: String = ""
 var _pulse_t: float = 0.0
 var _spirit_orbs: Array[Dictionary] = []
+var _pending_walk_settlement: Dictionary = {}
+var _teleport_timer: float = 0.0
+var _teleport_target_settlement: Dictionary = {}
+var _teleport_banner: PanelContainer
+var _teleport_lbl: Label
+var _teleport_bar: ProgressBar
 
 func _ready() -> void:
 	_map_tex = PixelArtGen.get_bg_texture("world_map_scroll")
@@ -47,11 +53,21 @@ func _ready() -> void:
 	_clamp_camera()
 	_build_hud()
 	GameState.state_changed.connect(_refresh_hud)
+	InkTheme.settings_changed.connect(_on_settings_changed)
 	_refresh_hud()
 
 func _exit_tree() -> void:
 	if GameState.state_changed.is_connected(_refresh_hud):
 		GameState.state_changed.disconnect(_refresh_hud)
+	if InkTheme.settings_changed.is_connected(_on_settings_changed):
+		InkTheme.settings_changed.disconnect(_on_settings_changed)
+
+func _on_settings_changed() -> void:
+	if _top_stats_lbl != null:
+		_top_stats_lbl.add_theme_font_size_override("font_size", InkTheme.fs(15))
+	if _log_lbl != null:
+		_log_lbl.add_theme_font_size_override("font_size", InkTheme.fs(14))
+	_refresh_hud()
 
 func _screen_to_world(spos: Vector2) -> Vector2:
 	return (spos - _cam_offset) / _cam_zoom
@@ -98,6 +114,24 @@ func _process(delta: float) -> void:
 			orb.pos.y = 1040.0
 	if _log_panel != null:
 		_log_panel.visible = (_modal_layer.get_child_count() == 0)
+	if _teleport_timer > 0.0:
+		_teleport_timer = maxf(0.0, _teleport_timer - delta)
+		if _teleport_banner != null:
+			_teleport_banner.visible = true
+			_teleport_lbl.text = "灵阵传送【%s】读条中 %.1fs..." % [_teleport_target_settlement.get("name", ""), _teleport_timer]
+			_teleport_bar.value = 5.0 - _teleport_timer
+		if _teleport_timer <= 0.0:
+			if _teleport_banner != null:
+				_teleport_banner.visible = false
+			var ts := _teleport_target_settlement
+			_teleport_target_settlement = {}
+			if not ts.is_empty():
+				GameState.world_pos = ts.pos
+				GameState.world_target = ts.pos
+				_cam_offset = Vector2(640, 360) - GameState.world_pos * _cam_zoom
+				_clamp_camera()
+				AudioMgr.play_sfx("event_chime", -4.0, 0.03)
+				_open_settlement(ts)
 	if not GameState.world_paused and _modal_layer.get_child_count() == 0:
 		if GameState.camping_minutes > 0.0:
 			GameState.advance_time(delta * 36.0 * GameState.world_speed)
@@ -116,6 +150,11 @@ func _process(delta: float) -> void:
 				_travel_event_dist += step_len
 			else:
 				GameState.world_pos = GameState.world_target
+			if not _pending_walk_settlement.is_empty() and GameState.world_pos.distance_to(_pending_walk_settlement.pos) <= 55.0:
+				var arrived_s := _pending_walk_settlement
+				_pending_walk_settlement = {}
+				GameState.world_paused = true
+				_open_settlement(arrived_s)
 			GameState.advance_time(delta * 18.0 * GameState.world_speed)
 
 		for e in GameState.world_enemies:
@@ -153,9 +192,8 @@ func _gui_input(event: InputEvent) -> void:
 			for s in GameState.settlements:
 				if wpos.distance_to(s.pos) < 44.0:
 					_chase_enemy_id = ""
-					GameState.world_target = s.pos
 					GameState.camping_minutes = 0.0
-					_open_settlement(s)
+					_on_settlement_clicked(s)
 					return
 			for e in GameState.world_enemies:
 				if wpos.distance_to(e.pos) < 34.0:
@@ -378,6 +416,26 @@ func _build_hud() -> void:
 	_modal_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_modal_layer)
 
+	_teleport_banner = PanelContainer.new()
+	_teleport_banner.position = Vector2(450, 560)
+	_teleport_banner.size = Vector2(380, 64)
+	_teleport_banner.visible = false
+	InkTheme.apply_ink_panel(_teleport_banner, 10.0)
+	add_child(_teleport_banner)
+	var tv := VBoxContainer.new()
+	tv.add_theme_constant_override("separation", 4)
+	_teleport_banner.add_child(tv)
+	_teleport_lbl = Label.new()
+	_teleport_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_teleport_lbl.add_theme_color_override("font_color", InkTheme.GOLD_BRIGHT)
+	tv.add_child(_teleport_lbl)
+	_teleport_bar = ProgressBar.new()
+	_teleport_bar.max_value = 5.0
+	_teleport_bar.custom_minimum_size = Vector2(0, 14)
+	_teleport_bar.show_percentage = false
+	InkTheme.style_progress(_teleport_bar, InkTheme.JADE_LIGHT)
+	tv.add_child(_teleport_bar)
+
 func _refresh_hud() -> void:
 	var status := "暂停"
 	if not GameState.world_paused:
@@ -387,7 +445,8 @@ func _refresh_hud() -> void:
 	var realm := GameState.get_realm_info()
 	var dh := GameState.get_dao_heart_buff()
 	var tp := GameState.get_time_period()
-	var tp_str := ("%s(灵材+15%%)" if bool(tp.night_bonus) else "%s") % str(tp.name)
+	var sea := GameState.get_season_info()
+	var tp_str := ("%s%s(灵材+)" if bool(tp.night_bonus) else "%s%s") % [str(sea.name), str(tp.name)]
 	_top_stats_lbl.text = "%s (%s) | 灵石 %d | 弟子 %d%s | 道心 %d(%s) | 修为 %d/%d | %s %s | %s" % [
 		GameState.player_name, realm.name, GameState.spirit_stones,
 		GameState.get_total_disciples(), w_str,
@@ -447,7 +506,100 @@ func play_story(story_id: String, replay: bool = false) -> void:
 	)
 	_modal_layer.add_child(sd)
 
-func _open_save_menu() -> void:
+func _on_settlement_clicked(s: Dictionary) -> void:
+	if GameState.world_pos.distance_to(s.pos) <= 65.0:
+		_pending_walk_settlement = {}
+		GameState.world_target = s.pos
+		_open_settlement(s)
+	else:
+		_open_travel_confirm(s)
+
+func _open_travel_confirm(s: Dictionary) -> void:
+	GameState.world_paused = true
+	_refresh_hud()
+	var dim := ColorRect.new()
+	dim.color = Color(0.05, 0.06, 0.07, 0.78)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_modal_layer.add_child(dim)
+
+	var p := PanelContainer.new()
+	p.position = Vector2(340, 190)
+	p.size = Vector2(600, 340)
+	InkTheme.apply_ink_panel(p, 18.0)
+	dim.add_child(p)
+	InkTheme.animate_modal_open(p, dim)
+
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	p.add_child(v)
+
+	var banner := TextureRect.new()
+	banner.custom_minimum_size = Vector2(0, 110)
+	banner.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	banner.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	var ckey := "city_" + str(s.id).replace("_market", "").replace("_vein", "")
+	banner.texture = PixelArtGen.get_bg_texture(ckey)
+	v.add_child(banner)
+
+	var dist_px := int(GameState.world_pos.distance_to(s.pos))
+	var ttl := Label.new()
+	ttl.text = "前往【%s】（相距 %d 里）" % [s.name, dist_px / 8]
+	ttl.add_theme_font_size_override("font_size", 20)
+	ttl.add_theme_color_override("font_color", InkTheme.GOLD_BRIGHT)
+	v.add_child(ttl)
+
+	var info := Label.new()
+	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	info.text = "当前队伍尚在城外，可选择御风步行前往（抵达后自动入城），或耗费 50 灵石催动宗门传送阵（读条 5 秒直达）。"
+	v.add_child(info)
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	v.add_child(row)
+
+	var walk_b := Button.new()
+	walk_b.text = "御风步行前往"
+	walk_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	walk_b.custom_minimum_size = Vector2(0, 44)
+	InkTheme.apply_button_variant(walk_b, "primary")
+	InkTheme.bind_button_juice(walk_b)
+	walk_b.pressed.connect(func():
+		_pending_walk_settlement = s
+		GameState.world_target = s.pos
+		GameState.world_paused = false
+		_log_lbl.text = "队伍正御风前往【%s】，抵达城门后将自动入城。" % s.name
+		dim.queue_free()
+		_refresh_hud()
+	)
+	row.add_child(walk_b)
+
+	var tp_b := Button.new()
+	tp_b.text = "灵阵传送 (50灵石 5s)"
+	tp_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tp_b.custom_minimum_size = Vector2(0, 44)
+	tp_b.disabled = GameState.spirit_stones < 50
+	InkTheme.apply_button_variant(tp_b, "gold")
+	InkTheme.bind_button_juice(tp_b)
+	tp_b.pressed.connect(func():
+		if GameState.spirit_stones >= 50:
+			GameState.spirit_stones -= 50
+			_teleport_target_settlement = s
+			_teleport_timer = 5.0
+			GameState.world_paused = false
+			AudioMgr.play_sfx("tower_gong", -6.0, 0.04)
+			dim.queue_free()
+			_refresh_hud()
+	)
+	row.add_child(tp_b)
+
+	var cancel_b := Button.new()
+	cancel_b.text = "取消"
+	cancel_b.custom_minimum_size = Vector2(96, 44)
+	InkTheme.bind_button_juice(cancel_b)
+	cancel_b.pressed.connect(func(): dim.queue_free())
+	row.add_child(cancel_b)
+
+func _open_save_menu(initial_tab: String = "save") -> void:
 	GameState.world_paused = true
 	_refresh_hud()
 	var dim := ColorRect.new()
@@ -455,53 +607,137 @@ func _open_save_menu() -> void:
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_modal_layer.add_child(dim)
 	var p := PanelContainer.new()
-	p.position = Vector2(320, 150)
-	p.size = Vector2(640, 410)
+	p.position = Vector2(290, 120)
+	p.size = Vector2(700, 470)
 	InkTheme.apply_ink_panel(p, 18.0)
 	dim.add_child(p)
 	InkTheme.animate_modal_open(p, dim)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 10)
 	p.add_child(v)
+	var hdr := HBoxContainer.new()
+	v.add_child(hdr)
 	var t := Label.new()
-	t.text = "宗门菜单 玉简刻印存档"
+	t.text = "宗门统筹与玉简设置"
+	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	t.add_theme_font_size_override("font_size", 22)
 	t.add_theme_color_override("font_color", InkTheme.GOLD)
-	v.add_child(t)
+	hdr.add_child(t)
+	var cls := Button.new()
+	cls.text = "继续行军"
+	cls.custom_minimum_size = Vector2(110, 36)
+	InkTheme.apply_button_variant(cls, "gold")
+	cls.pressed.connect(func(): dim.queue_free())
+	hdr.add_child(cls)
+
+	var tab_row := HBoxContainer.new()
+	tab_row.add_theme_constant_override("separation", 8)
+	v.add_child(tab_row)
+	var body := VBoxContainer.new()
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_theme_constant_override("separation", 10)
+	v.add_child(body)
 	var msg := Label.new()
 	msg.add_theme_color_override("font_color", InkTheme.JADE_LIGHT)
 	v.add_child(msg)
 
-	for sl in [1, 2, 3]:
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 8)
-		v.add_child(row)
-		var lbl := Label.new()
-		lbl.text = "玉简 %d：%s" % [sl, GameState.get_save_summary(sl)]
-		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(lbl)
-		var sb := Button.new()
-		sb.text = "刻印保存"
-		InkTheme.apply_button_variant(sb, "primary")
-		sb.pressed.connect(func():
-			if GameState.save_to_slot(sl):
-				msg.text = "已刻印至玉简 %d！" % sl
-				lbl.text = "玉简 %d：%s" % [sl, GameState.get_save_summary(sl)]
-		)
-		row.add_child(sb)
+	var tab_btns: Dictionary = {}
+	var render_cfg_ref := [Callable()]
+	var render_cfg := func(tid: String) -> void:
+		for k in tab_btns:
+			InkTheme.apply_button_variant(tab_btns[k], "gold" if k == tid else "default")
+		for c in body.get_children():
+			c.queue_free()
+		match tid:
+			"save":
+				for sl in [1, 2, 3]:
+					var row := HBoxContainer.new()
+					row.add_theme_constant_override("separation", 8)
+					body.add_child(row)
+					var lbl := Label.new()
+					lbl.text = "玉简 %d：%s" % [sl, GameState.get_save_summary(sl)]
+					lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+					row.add_child(lbl)
+					var sb := Button.new()
+					sb.text = "刻印保存"
+					InkTheme.apply_button_variant(sb, "primary")
+					sb.pressed.connect(func():
+						if GameState.save_to_slot(sl):
+							msg.text = "已刻印至玉简 %d！" % sl
+							lbl.text = "玉简 %d：%s" % [sl, GameState.get_save_summary(sl)]
+					)
+					row.add_child(sb)
+				var back_m := Button.new()
+				back_m.text = "返回主菜单"
+				back_m.custom_minimum_size = Vector2(0, 42)
+				InkTheme.apply_button_variant(back_m, "danger")
+				back_m.pressed.connect(func(): back_to_title.emit())
+				body.add_child(back_m)
+			"audio":
+				var mute_b := Button.new()
+				mute_b.text = "全局仙音：%s" % ("已静音" if AudioMgr.muted else "开启中")
+				mute_b.custom_minimum_size = Vector2(0, 48)
+				InkTheme.apply_button_variant(mute_b, "default" if AudioMgr.muted else "primary")
+				mute_b.pressed.connect(func():
+					AudioMgr.set_muted(not AudioMgr.muted)
+					InkTheme.save_settings()
+					msg.text = "音效状态已更新"
+					render_cfg_ref[0].call("audio")
+				)
+				body.add_child(mute_b)
+				var sh_b := Button.new()
+				sh_b.text = "战场震屏幅度：%s" % ("柔和减弱" if AudioMgr.reduce_shake else "标准烈度")
+				sh_b.custom_minimum_size = Vector2(0, 48)
+				InkTheme.apply_button_variant(sh_b, "primary" if not AudioMgr.reduce_shake else "default")
+				sh_b.pressed.connect(func():
+					AudioMgr.reduce_shake = not AudioMgr.reduce_shake
+					InkTheme.save_settings()
+					msg.text = "震屏设置已保存"
+					render_cfg_ref[0].call("audio")
+				)
+				body.add_child(sh_b)
+			"quality":
+				var ql_lbl := Label.new()
+				ql_lbl.text = "当前画质档位：控制战场灵气浮尘、飘叶与动态光效密度。"
+				body.add_child(ql_lbl)
+				for qspec in [["高画质 (全特效与灵尘)", "high"], ["中画质 (标准流畅)", "medium"], ["低画质 (省电极简)", "low"]]:
+					var qb := Button.new()
+					qb.text = qspec[0]
+					qb.custom_minimum_size = Vector2(0, 46)
+					InkTheme.apply_button_variant(qb, "gold" if InkTheme.quality_level == qspec[1] else "default")
+					qb.pressed.connect(func():
+						InkTheme.apply_settings(InkTheme.ui_mode, qspec[1])
+						msg.text = "已切换至" + qspec[0]
+						render_cfg_ref[0].call("quality")
+					)
+					body.add_child(qb)
+			"mode":
+				var md_lbl := Label.new()
+				md_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				md_lbl.text = "针对手机竖握与桌面键鼠提供两套字号与触控可读性方案，切换后即刻生效并记忆。"
+				body.add_child(md_lbl)
+				for mspec in [["PC 模式 (标准 16px 字号 紧凑布局)", "pc"], ["手机模式 (放大 19px 字号 移动端易读)", "mobile"]]:
+					var mb := Button.new()
+					mb.text = mspec[0]
+					mb.custom_minimum_size = Vector2(0, 52)
+					InkTheme.apply_button_variant(mb, "gold" if InkTheme.ui_mode == mspec[1] else "default")
+					mb.pressed.connect(func():
+						InkTheme.apply_settings(mspec[1], InkTheme.quality_level)
+						msg.text = "已切换至" + mspec[0]
+						render_cfg_ref[0].call("mode")
+					)
+					body.add_child(mb)
 
-	var bot := HBoxContainer.new()
-	bot.add_theme_constant_override("separation", 12)
-	v.add_child(bot)
-	var back_m := Button.new()
-	back_m.text = "返回主菜单"
-	InkTheme.apply_button_variant(back_m, "danger")
-	back_m.pressed.connect(func(): back_to_title.emit())
-	bot.add_child(back_m)
-	var cls := Button.new()
-	cls.text = "继续行军"
-	cls.pressed.connect(func(): dim.queue_free())
-	bot.add_child(cls)
+	render_cfg_ref[0] = render_cfg
+	for tspec in [["玉简存档", "save"], ["音效", "audio"], ["画质", "quality"], ["模式", "mode"]]:
+		var tb := Button.new()
+		tb.text = tspec[0]
+		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tb.custom_minimum_size = Vector2(0, 38)
+		tb.pressed.connect(render_cfg.bind(tspec[1]))
+		tab_btns[tspec[1]] = tb
+		tab_row.add_child(tb)
+	render_cfg.call(initial_tab)
 
 func _count_item(iid: String) -> int:
 	for en in GameState.inventory:
@@ -518,18 +754,35 @@ func _open_settlement(s: Dictionary, initial_tab: String = "") -> void:
 	_modal_layer.add_child(wrap)
 
 	var panel := PanelContainer.new()
-	panel.position = Vector2(200, 90)
-	panel.size = Vector2(880, 530)
-	InkTheme.apply_ink_panel(panel, 18.0)
+	panel.position = Vector2(200, 62)
+	panel.size = Vector2(880, 596)
+	InkTheme.apply_ink_panel(panel, 16.0)
 	wrap.add_child(panel)
 	InkTheme.animate_modal_open(panel, wrap)
 
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 10)
+	v.add_theme_constant_override("separation", 8)
 	panel.add_child(v)
 
+	# 城池专属水墨横幅立绘 + 名称与退出
+	var hero := HBoxContainer.new()
+	hero.add_theme_constant_override("separation", 12)
+	v.add_child(hero)
+	var cbanner := TextureRect.new()
+	cbanner.custom_minimum_size = Vector2(300, 114)
+	cbanner.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	cbanner.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	var ckey := "city_" + str(s.id).replace("_market", "").replace("_vein", "")
+	cbanner.texture = PixelArtGen.get_bg_texture(ckey)
+	hero.add_child(cbanner)
+
+	var hero_r := VBoxContainer.new()
+	hero_r.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hero_r.add_theme_constant_override("separation", 6)
+	hero.add_child(hero_r)
+
 	var top_h := HBoxContainer.new()
-	v.add_child(top_h)
+	hero_r.add_child(top_h)
 	var t := Label.new()
 	t.text = s.name
 	t.add_theme_font_size_override("font_size", 22)
@@ -538,19 +791,20 @@ func _open_settlement(s: Dictionary, initial_tab: String = "") -> void:
 	top_h.add_child(t)
 	var cls := Button.new()
 	cls.text = "离开"
-	cls.custom_minimum_size = Vector2(100, 38)
+	cls.custom_minimum_size = Vector2(100, 36)
 	InkTheme.apply_button_variant(cls, "gold")
 	cls.pressed.connect(func(): wrap.queue_free())
 	top_h.add_child(cls)
 
 	var desc := Label.new()
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	desc.text = s.desc
 	desc.add_theme_color_override("font_color", InkTheme.PAPER_DIM)
-	v.add_child(desc)
+	hero_r.add_child(desc)
 
 	var msg := Label.new()
 	msg.add_theme_color_override("font_color", InkTheme.JADE_LIGHT)
-	v.add_child(msg)
+	hero_r.add_child(msg)
 
 	var stype := str(s.get("type", "market"))
 	var tab_specs := []
@@ -564,10 +818,15 @@ func _open_settlement(s: Dictionary, initial_tab: String = "") -> void:
 	var tabs := HBoxContainer.new()
 	tabs.add_theme_constant_override("separation", 8)
 	v.add_child(tabs)
+	var content_sc := ScrollContainer.new()
+	content_sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	content_sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	v.add_child(content_sc)
 	var content := VBoxContainer.new()
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	content.add_theme_constant_override("separation", 8)
-	v.add_child(content)
+	content_sc.add_child(content)
 
 	var tab_btns := {}
 	var render_tab_ref := [Callable()]
@@ -804,20 +1063,32 @@ func _open_settlement(s: Dictionary, initial_tab: String = "") -> void:
 							msg.text = "灵石不足！"
 					)
 					grid.add_child(ib)
+				var mkt_hdr := Label.new()
+				mkt_hdr.text = "今日坊市灵材收购行情（每日换日波动，紧俏高价可多卖灵石）："
+				mkt_hdr.add_theme_color_override("font_color", InkTheme.GOLD_BRIGHT)
+				content.add_child(mkt_hdr)
 				for mid in ["spirit_herb", "wolf_fang", "blood_core"]:
 					var cnt := _count_item(mid)
-					if cnt > 0:
-						var mdef: Dictionary = GameState.ITEM_DEFS[mid]
-						var sb := Button.new()
-						sb.text = "出售多余【%s】×%d (+%d灵石)" % [mdef.name, cnt, cnt * int(mdef.price)]
-						InkTheme.apply_button_variant(sb, "gold")
-						sb.pressed.connect(func():
-							GameState.remove_item(mid, cnt)
-							GameState.spirit_stones += cnt * int(mdef.price)
-							msg.text = "售出灵材，获灵石 +%d！" % (cnt * int(mdef.price))
-							render_tab_ref[0].call("market")
-						)
-						content.add_child(sb)
+					var mdef: Dictionary = GameState.ITEM_DEFS[mid]
+					var unit_p := GameState.get_market_sell_price(mid)
+					var trend := GameState.get_market_trend_label(mid)
+					var mrow := HBoxContainer.new()
+					mrow.add_theme_constant_override("separation", 8)
+					content.add_child(mrow)
+					var ml := Label.new()
+					ml.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+					ml.text = "%s [%s] 单价 %d 灵石 (持有 %d)" % [mdef.name, trend, unit_p, cnt]
+					mrow.add_child(ml)
+					var sb := Button.new()
+					sb.text = "售出×1 (+%d)" % unit_p
+					sb.custom_minimum_size = Vector2(130, 34)
+					sb.disabled = cnt <= 0
+					InkTheme.apply_button_variant(sb, "gold" if cnt > 0 else "default")
+					sb.pressed.connect(func():
+						msg.text = GameState.sell_item_at_market(mid, 1)
+						render_tab_ref[0].call("market")
+					)
+					mrow.add_child(sb)
 			"bounty":
 				for b in GameState.bounties:
 					var brow := HBoxContainer.new()

@@ -169,8 +169,10 @@ def main():
             process_bg(f, dst, 640, 360)
         elif name.startswith("bg_"):
             process_bg(f, dst, 384, 216)
+        elif name.startswith("city_"):
+            process_bg(f, dst, 360, 140)
         elif name.startswith("portrait_"):
-            process_character(f, dst, 112, 28)
+            process_character(f, dst, 160, 32)
         elif name.startswith("map_"):
             process_character(f, dst, 64, 28)
         elif name in ("unit_wyrm", "unit_tiger_boss"):

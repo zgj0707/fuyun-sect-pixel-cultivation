@@ -140,6 +140,7 @@ func _spawn_units() -> void:
 	_squad_order_keys = ["all"]
 
 	var tb := GameState.get_tower_bonuses()
+	var tsyn := GameState.get_tower_synergies()
 	var lin := GameState.get_lineage_bonuses()
 	var bty := GameState.get_active_beauty_bonuses()
 	var res := GameState.get_build_resonances()
@@ -149,8 +150,8 @@ func _spawn_units() -> void:
 	var extra_spd_mult := 1.0 + float(tb.get("atk_spd_pct", 0.0))
 
 	var l_stats := GameState.get_leader_combat_stats()
-	var l_hp := int(round(float(l_stats.hp) * (1.0 + float(tb.get("hp_pct", 0.0)))))
-	var l_atk := int(round(float(l_stats.atk) * (1.0 + float(tb.get("all_atk_pct", 0.0)) + float(tb.get("sword_atk_pct", 0.0)) + float(grand_lv) * 0.06)))
+	var l_hp := int(round(float(l_stats.hp) * (1.0 + float(tb.get("hp_pct", 0.0)) + float(tsyn.get("hp_pct", 0.0)))))
+	var l_atk := int(round(float(l_stats.atk) * (1.0 + float(tb.get("all_atk_pct", 0.0)) + float(tb.get("sword_atk_pct", 0.0)) + float(tsyn.get("atk_pct", 0.0)) + float(grand_lv) * 0.06)))
 	var l_def := int(l_stats.def) + int(tb.get("all_def_flat", 0)) + grand_lv * 2
 	var l_unit := _make_unit_dict(
 		"leader", "leader", GameState.player_name, "ally", true, "sword", 145.0,
@@ -171,11 +172,11 @@ func _spawn_units() -> void:
 		for i in range(cnt):
 			var base_x := 500.0 if def.role == "tank" else (410.0 if def.role == "sword" else 330.0)
 			var slot := Vector2(base_x - float(int(i / 5)) * 46.0, 210.0 + float(i % 5) * 54.0)
-			var hp_mult := 1.0 + float(GameState.spell_levels.get("body_forge", 0)) * 0.05 + float(GameState.spirit_root.get("hp_pct", 0.0)) + float(lin.get("hp_pct", 0.0)) + float(bty.get("hp_pct", 0.0)) + float(res.get("hp_pct", 0.0)) + float(tb.get("hp_pct", 0.0))
+			var hp_mult := 1.0 + float(GameState.spell_levels.get("body_forge", 0)) * 0.05 + float(GameState.spirit_root.get("hp_pct", 0.0)) + float(lin.get("hp_pct", 0.0)) + float(bty.get("hp_pct", 0.0)) + float(res.get("hp_pct", 0.0)) + float(tb.get("hp_pct", 0.0)) + float(tsyn.get("hp_pct", 0.0))
 			if GameState.destiny.id == "xuangui":
 				hp_mult += 0.12
 			var max_hp := int(float(def.hp) * hp_mult)
-			var atk_mult := 1.0 + float(lin.get("atk_pct", 0.0)) + float(bty.get("atk_pct", 0.0)) + float(res.get("atk_pct", 0.0)) + float(tb.get("all_atk_pct", 0.0)) + float(grand_lv) * 0.06
+			var atk_mult := 1.0 + float(lin.get("atk_pct", 0.0)) + float(bty.get("atk_pct", 0.0)) + float(res.get("atk_pct", 0.0)) + float(tb.get("all_atk_pct", 0.0)) + float(tsyn.get("atk_pct", 0.0)) + float(grand_lv) * 0.06
 			if def.role == "sword":
 				atk_mult += float(tb.get("sword_atk_pct", 0.0))
 			var unit_atk := int(round(float(def.atk) * atk_mult))
@@ -189,6 +190,7 @@ func _spawn_units() -> void:
 			_canvas.units.append(u_d)
 
 	var wscale: float = float(_enemy_group.get("wave_scale", 1.0))
+	var hp_debuff: float = float(_enemy_group.get("hp_debuff", 1.0))
 	var tower_mod := str(_enemy_group.get("tower_mod", ""))
 	var enemy_def_bonus := 6 if tower_mod == "iron_seal" else 0
 	for esq in _enemy_group.get("squads", []):
@@ -200,7 +202,7 @@ func _spawn_units() -> void:
 			var slot := Vector2(base_ex + float(int(i / 5)) * 48.0, 210.0 + float(i % 5) * 56.0)
 			_canvas.units.append(_make_unit_dict(
 				"e_%s_%d" % [euid, i], euid, edef.name, "enemy", false, edef.role, float(edef.range),
-				int(float(edef.hp) * wscale), int(float(edef.atk) * wscale), int(edef.def) + enemy_def_bonus,
+				int(float(edef.hp) * wscale * hp_debuff), int(float(edef.atk) * wscale), int(edef.def) + enemy_def_bonus,
 				float(edef.speed), float(edef.interval), slot, -1
 			))
 
@@ -830,9 +832,10 @@ func _process(delta: float) -> void:
 			var bty := GameState.get_active_beauty_bonuses()
 			var res := GameState.get_build_resonances()
 			var tb := GameState.get_tower_bonuses()
+			var tsyn := GameState.get_tower_synergies()
 			var tower_mod := str(_enemy_group.get("tower_mod", ""))
 			var mod_mana_mult := 2.0 if tower_mod == "spirit_surge" else 1.0
-			var mana_regen := 6.5 * float(dh.mana_mult) * float(GameState.spirit_root.get("mana_regen_mult", 1.0)) * (1.0 + float(GameState.spell_levels.get("vein_master", 0)) * 0.14 + float(GameState.spell_levels.get("arrow_rain", 0)) * 0.08 + float(lin.get("mana_pct", 0.0)) + float(bty.get("mana_pct", 0.0)) + float(res.get("mana_pct", 0.0)) + float(tb.get("mana_pct", 0.0))) * mod_mana_mult
+			var mana_regen := 6.5 * float(dh.mana_mult) * float(GameState.spirit_root.get("mana_regen_mult", 1.0)) * (1.0 + float(GameState.spell_levels.get("vein_master", 0)) * 0.14 + float(GameState.spell_levels.get("arrow_rain", 0)) * 0.08 + float(lin.get("mana_pct", 0.0)) + float(bty.get("mana_pct", 0.0)) + float(res.get("mana_pct", 0.0)) + float(tb.get("mana_pct", 0.0)) + float(tsyn.get("mana_pct", 0.0))) * mod_mana_mult
 			_mana = minf(100.0, _mana + mana_regen * dt)
 			if tower_mod == "thunder_domain":
 				_tower_thunder_t -= dt

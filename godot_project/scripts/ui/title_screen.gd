@@ -187,8 +187,8 @@ func _open_settings_modal() -> void:
 	_modal_layer.add_child(dim)
 
 	var panel := PanelContainer.new()
-	panel.position = Vector2(340, 150)
-	panel.size = Vector2(600, 410)
+	panel.position = Vector2(300, 125)
+	panel.size = Vector2(680, 470)
 	InkTheme.apply_ink_panel(panel, 18.0)
 	dim.add_child(panel)
 	InkTheme.animate_modal_open(panel, dim)
@@ -199,24 +199,37 @@ func _open_settings_modal() -> void:
 
 	var t := Label.new()
 	t.text = "宗门设置与操作指引"
-	t.add_theme_font_size_override("font_size", 22)
+	t.add_theme_font_size_override("font_size", InkTheme.fs(22))
 	t.add_theme_color_override("font_color", InkTheme.GOLD)
 	v.add_child(t)
 
-	var opt_row := HBoxContainer.new()
-	opt_row.add_theme_constant_override("separation", 12)
-	v.add_child(opt_row)
+	var sec_audio := Label.new()
+	sec_audio.text = "【音效设置】"
+	sec_audio.add_theme_font_size_override("font_size", InkTheme.fs(15))
+	sec_audio.add_theme_color_override("font_color", InkTheme.GOLD_BRIGHT)
+	v.add_child(sec_audio)
+
 	var sfx_btn := Button.new()
-	sfx_btn.text = "古风音效：" + ("开" if AudioMgr.sfx_enabled else "关")
-	sfx_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	InkTheme.apply_button_variant(sfx_btn, "primary")
+	sfx_btn.text = "古风音效：" + ("已开启" if AudioMgr.sfx_enabled else "已静音")
+	sfx_btn.custom_minimum_size = Vector2(0, 40)
+	InkTheme.apply_button_variant(sfx_btn, "primary" if AudioMgr.sfx_enabled else "default")
 	InkTheme.bind_button_juice(sfx_btn)
 	sfx_btn.pressed.connect(func():
 		AudioMgr.sfx_enabled = not AudioMgr.sfx_enabled
-		sfx_btn.text = "古风音效：" + ("开" if AudioMgr.sfx_enabled else "关")
+		sfx_btn.text = "古风音效：" + ("已开启" if AudioMgr.sfx_enabled else "已静音")
+		InkTheme.apply_button_variant(sfx_btn, "primary" if AudioMgr.sfx_enabled else "default")
 	)
-	opt_row.add_child(sfx_btn)
+	v.add_child(sfx_btn)
 
+	var sec_gfx := Label.new()
+	sec_gfx.text = "【画质与特效】"
+	sec_gfx.add_theme_font_size_override("font_size", InkTheme.fs(15))
+	sec_gfx.add_theme_color_override("font_color", InkTheme.GOLD_BRIGHT)
+	v.add_child(sec_gfx)
+
+	var gfx_row := HBoxContainer.new()
+	gfx_row.add_theme_constant_override("separation", 8)
+	v.add_child(gfx_row)
 	var shake_btn := Button.new()
 	shake_btn.text = "减弱震屏：" + ("开" if AudioMgr.reduce_shake else "关")
 	shake_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -225,13 +238,49 @@ func _open_settings_modal() -> void:
 		AudioMgr.reduce_shake = not AudioMgr.reduce_shake
 		shake_btn.text = "减弱震屏：" + ("开" if AudioMgr.reduce_shake else "关")
 	)
-	opt_row.add_child(shake_btn)
+	gfx_row.add_child(shake_btn)
+
+	for qspec in [["高画质", "high"], ["中画质", "medium"], ["省电", "low"]]:
+		var qb := Button.new()
+		qb.text = qspec[0]
+		qb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		InkTheme.apply_button_variant(qb, "gold" if InkTheme.quality_level == qspec[1] else "default")
+		InkTheme.bind_button_juice(qb)
+		qb.pressed.connect(func():
+			InkTheme.apply_settings(InkTheme.ui_mode, qspec[1])
+			dim.queue_free()
+			_open_settings_modal()
+		)
+		gfx_row.add_child(qb)
+
+	var sec_mode := Label.new()
+	sec_mode.text = "【操作与界面模式】（手机模式显著放大全游戏字号）"
+	sec_mode.add_theme_font_size_override("font_size", InkTheme.fs(15))
+	sec_mode.add_theme_color_override("font_color", InkTheme.GOLD_BRIGHT)
+	v.add_child(sec_mode)
+
+	var mode_row := HBoxContainer.new()
+	mode_row.add_theme_constant_override("separation", 10)
+	v.add_child(mode_row)
+	for mspec in [["PC 标准模式", "pc"], ["手机大字模式", "mobile"]]:
+		var mb := Button.new()
+		mb.text = mspec[0]
+		mb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		mb.custom_minimum_size = Vector2(0, 42)
+		InkTheme.apply_button_variant(mb, "primary" if InkTheme.ui_mode == mspec[1] else "default")
+		InkTheme.bind_button_juice(mb)
+		mb.pressed.connect(func():
+			InkTheme.apply_settings(mspec[1], InkTheme.quality_level)
+			dim.queue_free()
+			_open_settings_modal()
+		)
+		mode_row.add_child(mb)
 
 	var body := Label.new()
 	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.add_theme_font_size_override("font_size", InkTheme.fs(13))
 	body.text = (
-		"九州大地图：左键空地御风行军，右键拖拽镜头，滚轮缩放视角。\n"
-		+ "山门与坊市：浮云山门可收徒炼丹，坊市可购宝领赏，落霞灵脉清剿后可设阵聚灵。\n"
+		"九州大地图：点击城池步行或灵阵传送，右键拖拽镜头，滚轮缩放视角。\n"
 		+ "斗法战场：战前择定五大古阵，战中聚灵施放万剑齐发、玄龟固阵、五行天雷。"
 	)
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL

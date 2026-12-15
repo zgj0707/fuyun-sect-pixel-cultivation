@@ -128,9 +128,12 @@ func _draw() -> void:
 			"iron_seal": mod_tint = Color(0.20, 0.18, 0.15, 0.16)
 		draw_rect(Rect2(0, 0, 1280, 720), mod_tint)
 
-	# 微风竹叶
-	for lf in _leaves:
-		draw_rect(Rect2(lf.pos.x, lf.pos.y, 4, 2), Color("#36594b", 0.65))
+	# 微风竹叶（受画质设置控制）
+	if InkTheme.quality_level != "low":
+		var leaf_step := 2 if InkTheme.quality_level == "medium" else 1
+		for li in range(0, _leaves.size(), leaf_step):
+			var lf: Dictionary = _leaves[li]
+			draw_rect(Rect2(lf.pos.x, lf.pos.y, 4, 2), Color("#36594b", 0.65))
 
 	# 我方古阵地面实体像素阵法法印 + 变阵收缩展开演出
 	var array_center := Vector2(390, 340)
@@ -143,7 +146,7 @@ func _draw() -> void:
 		array_col.a = 0.88
 	if sigil_tex != null:
 		var sig_sz := 270.0 * sw_scale
-		draw_set_transform_matrix(cam_xform * Transform2D(elapsed * 0.22, array_center))
+		draw_set_transform_matrix(cam_xform * Transform2D(0.0, array_center).scaled_local(Vector2(1.0, 0.56)).rotated_local(elapsed * 0.22))
 		draw_texture_rect(sigil_tex, Rect2(-sig_sz * 0.5, -sig_sz * 0.5, sig_sz, sig_sz), false, array_col)
 		draw_set_transform_matrix(cam_xform)
 	else:
@@ -386,17 +389,20 @@ func _draw() -> void:
 		var max_r := float(sw.get("radius", 120.0))
 		draw_arc(sw.pos, max_r * p, 0, TAU, 28, Color(scol, 0.52 * fade), 2.2 * fade)
 
-	# 飘浮灵气浮尘
-	var mote_col := Color(0.75, 0.92, 0.86, 0.35)
-	if tower_mod == "blood_mist":
-		mote_col = Color(0.92, 0.44, 0.40, 0.36)
-	elif tower_mod == "thunder_domain":
-		mote_col = Color(0.78, 0.62, 0.96, 0.36)
-	elif tower_mod == "sword_echo":
-		mote_col = Color(0.94, 0.82, 0.50, 0.36)
-	for sm in spirit_motes:
-		var a := 0.25 + 0.18 * sin(elapsed * 2.5 + float(sm.phase))
-		draw_circle(sm.pos, float(sm.r), Color(mote_col.r, mote_col.g, mote_col.b, a))
+	# 飘浮灵气浮尘（受画质设置控制）
+	if InkTheme.quality_level != "low":
+		var mote_col := Color(0.75, 0.92, 0.86, 0.35)
+		if tower_mod == "blood_mist":
+			mote_col = Color(0.92, 0.44, 0.40, 0.36)
+		elif tower_mod == "thunder_domain":
+			mote_col = Color(0.78, 0.62, 0.96, 0.36)
+		elif tower_mod == "sword_echo":
+			mote_col = Color(0.94, 0.82, 0.50, 0.36)
+		var mote_step := 2 if InkTheme.quality_level == "medium" else 1
+		for mi in range(0, spirit_motes.size(), mote_step):
+			var sm: Dictionary = spirit_motes[mi]
+			var a := 0.25 + 0.18 * sin(elapsed * 2.5 + float(sm.phase))
+			draw_circle(sm.pos, float(sm.r), Color(mote_col.r, mote_col.g, mote_col.b, a))
 
 	draw_set_transform_matrix(Transform2D.IDENTITY)
 	if flash_alpha > 0.005:

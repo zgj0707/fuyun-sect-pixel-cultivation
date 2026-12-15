@@ -79,9 +79,17 @@ func _init() -> void:
 	var imp_msg: String = gs.impart_disciple(gs.lineage_disciples[0].id)
 	assert(imp_msg.find("传功成功") >= 0, "Impart disciple failed: " + imp_msg)
 
+	gs.spirit_stones += 500
+	gs.alchemy_count = maxi(2, gs.alchemy_count)
+	gs.complete_beauty_meet("yun_zhi")
 	var un_b_msg: String = gs.unlock_beauty("yun_zhi")
 	assert(un_b_msg.find("红颜") >= 0, "Unlock beauty failed: " + un_b_msg)
-	var dual_msg: String = gs.dual_cultivate_beauty("su_qingli")
+	gs.complete_beauty_bond("yun_zhi")
+	assert(gs.get_beauty_portrait_key("yun_zhi") == "portrait_yun_zhi_bonded", "Bonded portrait not active")
+	gs.toggle_beauty_skin("yun_zhi")
+	assert(gs.get_beauty_portrait_key("yun_zhi") == "portrait_yun_zhi", "Skin toggle failed")
+	gs.toggle_beauty_skin("yun_zhi")
+	var dual_msg: String = gs.dual_cultivate_beauty("yun_zhi")
 	assert(dual_msg.find("双修") >= 0, "Dual cultivate failed: " + dual_msg)
 
 	gs.skill_points += 5
@@ -91,11 +99,17 @@ func _init() -> void:
 	assert(gs.upgrade_spell("arrow_rain"), "Tier 2 spell unlock failed")
 	assert(gs.reset_spells().find("洗点") >= 0, "Spell reset failed")
 
-	var trun: Dictionary = gs.start_tower_run()
+	var trun: Dictionary = gs.start_tower_run("spirit")
 	assert(bool(trun.get("active", false)), "Tower run start failed")
+	assert(str(gs.get_tower_diff_info().id) == "spirit", "Tower difficulty mismatch")
+	trun["loot_stones"] = 200
+	var shop_msg: String = gs.tower_shop_buy("debuff")
+	assert(shop_msg.find("镇妖弱化符") >= 0, "Tower shop buy failed: " + shop_msg)
 	var bl_list: Array = gs.get_tower_blessing_choices(3, true)
 	assert(bl_list.size() == 3, "Tower blessing choices failed")
 	gs.apply_tower_blessing(bl_list[0].id)
+	var syn_dict: Dictionary = gs.get_tower_synergies()
+	assert(syn_dict.has("tags"), "Tower synergies missing tags")
 	var tower_eg: Dictionary = gs.build_tower_enemy_group(3, {"type": "boss", "mod_id": "thunder_domain"})
 	assert(tower_eg.role_key == "boss_tiger", "Floor 3 must spawn boss_tiger")
 
@@ -125,7 +139,7 @@ func _init() -> void:
 
 	# 5. v1.3.0 剧情剧场、奖励结算、seen_stories 存读档与镜头炫光验证
 	var story_data_res: GDScript = load("res://scripts/data/story_data.gd")
-	assert(story_data_res.STORIES.size() == 8, "Expected 8 stories in StoryData")
+	assert(story_data_res.STORIES.size() >= 16, "Expected >= 16 stories in StoryData")
 	var sd: Control = Control.new()
 	sd.set_script(load("res://scripts/ui/story_dialog.gd"))
 	sd.setup("story_prologue", false)
@@ -148,6 +162,19 @@ func _init() -> void:
 		assert(pgen.get_vfx_texture(vk) != null, "Missing VFX texture: " + vk)
 	battle._apply_formation("qinglian")
 	assert(battle._canvas.array_switch_timer > 0.0, "Formation switch animation not triggered")
+
+	# 6. v1.5.0 统一设置、四季与市场行情验证
+	var ink: Node = root.get_node("InkTheme")
+	ink.apply_settings("mobile", "medium")
+	assert(ink.ui_mode == "mobile" and ink.quality_level == "medium", "Settings apply failed")
+	ink.load_settings()
+	assert(ink.ui_mode == "mobile" and ink.quality_level == "medium", "Settings load mismatch")
+	ink.apply_settings("pc", "high")
+	var season: Dictionary = gs.get_season_info()
+	assert(season.has("name") and season.has("desc"), "Season info invalid")
+	gs.add_item("spirit_herb", 1)
+	var m_msg: String = gs.sell_item_at_market("spirit_herb")
+	assert(m_msg.find("灵石") >= 0, "Market sell failed: " + m_msg)
 
 	print("SMOKE_DEEP_PASS")
 	quit()

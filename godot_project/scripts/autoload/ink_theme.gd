@@ -1,6 +1,10 @@
 extends Node
 ## 中式水墨像素 UI 主题生成器（9-Slice 九宫格皮肤 + 楷宋字体链 + 宣纸/深墨双风格面板）
 
+signal settings_changed
+
+const SETTINGS_PATH := "user://settings.json"
+
 const INK_DARK := Color("#12191e")
 const INK_PANEL := Color("#172026")
 const INK_BORDER := Color("#5c5344")
@@ -15,9 +19,54 @@ const PAPER_PARCHMENT := Color("#e6dac4")
 
 var theme: Theme
 var _tex_cache: Dictionary = {}
+var ui_mode: String = "pc" # pc | mobile
+var quality_level: String = "high" # high | medium | low
 
 func _ready() -> void:
+	load_settings()
 	theme = _build_theme()
+
+func fs(base_size: int) -> int:
+	return base_size + 3 if ui_mode == "mobile" else base_size
+
+func apply_settings(new_mode: String, new_quality: String) -> void:
+	ui_mode = "mobile" if new_mode == "mobile" else "pc"
+	if new_quality in ["high", "medium", "low"]:
+		quality_level = new_quality
+	if theme != null:
+		theme.default_font_size = 19 if ui_mode == "mobile" else 16
+	save_settings()
+	settings_changed.emit()
+
+func save_settings() -> void:
+	var data := {
+		"ui_mode": ui_mode,
+		"quality_level": quality_level,
+		"sfx_enabled": AudioMgr.sfx_enabled,
+		"reduce_shake": AudioMgr.reduce_shake
+	}
+	var f := FileAccess.open(SETTINGS_PATH, FileAccess.WRITE)
+	if f != null:
+		f.store_string(JSON.stringify(data))
+		f.close()
+
+func load_settings() -> void:
+	if not FileAccess.file_exists(SETTINGS_PATH):
+		return
+	var f := FileAccess.open(SETTINGS_PATH, FileAccess.READ)
+	if f == null:
+		return
+	var parsed: Variant = JSON.parse_string(f.get_as_text())
+	f.close()
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return
+	var d: Dictionary = parsed
+	ui_mode = "mobile" if str(d.get("ui_mode", "pc")) == "mobile" else "pc"
+	var ql := str(d.get("quality_level", "high"))
+	if ql in ["high", "medium", "low"]:
+		quality_level = ql
+	AudioMgr.sfx_enabled = bool(d.get("sfx_enabled", not bool(d.get("muted", false))))
+	AudioMgr.reduce_shake = bool(d.get("reduce_shake", false))
 
 func _load_ui_tex(name: String) -> ImageTexture:
 	if _tex_cache.has(name):
@@ -139,7 +188,7 @@ func _build_theme() -> Theme:
 	var sys_font := SystemFont.new()
 	sys_font.font_names = PackedStringArray(["KaiTi", "STKaiti", "FangSong", "SimSun", "Microsoft YaHei"])
 	t.default_font = sys_font
-	t.default_font_size = 16
+	t.default_font_size = 19 if ui_mode == "mobile" else 16
 
 	t.set_color("font_color", "Label", PAPER)
 	t.set_color("font_shadow_color", "Label", Color(0.05, 0.06, 0.07, 0.8))

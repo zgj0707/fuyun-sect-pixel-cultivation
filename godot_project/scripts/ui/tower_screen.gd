@@ -5,6 +5,7 @@ signal back_to_world
 signal enter_tower_battle(enemy_group: Dictionary)
 
 var _top_lbl: Label
+var _diff_box: HBoxContainer
 var _status_lbl: Label
 var _nodes_box: HBoxContainer
 var _blessings_lbl: Label
@@ -58,9 +59,13 @@ func _ready() -> void:
 
 	_top_lbl = Label.new()
 	_top_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_top_lbl.add_theme_font_size_override("font_size", 18)
+	_top_lbl.add_theme_font_size_override("font_size", InkTheme.fs(18))
 	_top_lbl.add_theme_color_override("font_color", InkTheme.GOLD_BRIGHT)
 	th.add_child(_top_lbl)
+
+	_diff_box = HBoxContainer.new()
+	_diff_box.add_theme_constant_override("separation", 6)
+	th.add_child(_diff_box)
 
 	var retreat_btn := Button.new()
 	retreat_btn.text = "携宝撤离古塔"
@@ -127,10 +132,25 @@ func _refresh_view() -> void:
 	var run := GameState.active_tower_run
 	var floor_num: int = int(run.get("floor", 1))
 	var max_f: int = int(run.get("max_floor", 9))
-	_top_lbl.text = "镇妖古塔 第 %d / %d 层  %s  道心 %d  历史最高 %d 层" % [
-		floor_num, max_f, _get_realm_tier_name(floor_num), GameState.dao_heart, GameState.tower_best_floor
+	var dinfo := GameState.get_tower_diff_info()
+	_top_lbl.text = "镇妖古塔[%s] 第 %d / %d 层  %s  道心 %d  最高 %d 层" % [
+		dinfo.name, floor_num, max_f, _get_realm_tier_name(floor_num), GameState.dao_heart, GameState.tower_best_floor
 	]
-	_status_lbl.text = "择一节点破关前行，每层法则迥异，战后可获三选一天道赐福"
+	for c in _diff_box.get_children():
+		c.queue_free()
+	if floor_num == 1 and run.get("blessings", []).is_empty():
+		for dspec in [["凡劫", "normal"], ["灵劫", "spirit"], ["天劫", "heaven"]]:
+			var db := Button.new()
+			db.text = dspec[0]
+			db.custom_minimum_size = Vector2(64, 34)
+			InkTheme.apply_button_variant(db, "gold" if str(dinfo.id) == dspec[1] else "default")
+			InkTheme.bind_button_juice(db)
+			db.pressed.connect(func():
+				GameState.start_tower_run(dspec[1])
+				_refresh_view()
+			)
+			_diff_box.add_child(db)
+	_status_lbl.text = "择一节点破关前行，同流派赐福可触发羁绊共鸣，战后三选一天道赐福（收益倍率 x%.1f）" % float(dinfo.loot_mult)
 
 	for c in _nodes_box.get_children():
 		c.queue_free()
@@ -149,9 +169,12 @@ func _refresh_view() -> void:
 				b_names.append(str(bd.name))
 				break
 	var b_str := "  ".join(b_names) if b_names.size() > 0 else "暂无（破阵后三选一获取）"
-	_blessings_lbl.text = "本趟暂存战利品：灵石 %d  修为 %d  悟道残页 %d  同心玉佩 %d\n已携天道赐福：%s" % [
+	var syn := GameState.get_tower_synergies()
+	var syn_tags: Array = syn.get("tags", [])
+	var syn_str := ("  |  流派共鸣：" + " / ".join(syn_tags)) if syn_tags.size() > 0 else ""
+	_blessings_lbl.text = "本趟暂存战利品：灵石 %d  修为 %d  悟道残页 %d  同心玉佩 %d%s\n已携天道赐福：%s" % [
 		int(run.get("loot_stones", 0)), int(run.get("loot_qi", 0)),
-		int(run.get("loot_pages", 0)), int(run.get("loot_tokens", 0)), b_str
+		int(run.get("loot_pages", 0)), int(run.get("loot_tokens", 0)), syn_str, b_str
 	]
 
 func _build_node_card(floor_num: int, nd: Dictionary) -> PanelContainer:
@@ -184,6 +207,10 @@ func _build_node_card(floor_num: int, nd: Dictionary) -> PanelContainer:
 		type_tag = "灵泉休整"
 		ico_key = "lotus"
 		btn_var = "primary"
+	elif ntype == "shop":
+		type_tag = "妖商秘阁"
+		ico_key = "furnace"
+		btn_var = "gold"
 
 	var hdr := Label.new()
 	hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -243,6 +270,9 @@ func _on_select_node(floor_num: int, nd: Dictionary) -> void:
 	elif ntype == "rest":
 		AudioMgr.play_sfx("alchemy_done", -5.0, 0.03)
 		_open_rest_modal()
+	elif ntype == "shop":
+		AudioMgr.play_sfx("event_chime", -4.0, 0.03)
+		_open_shop_modal()
 
 func _advance_floor_after_non_battle() -> void:
 	var f: int = int(GameState.active_tower_run.get("floor", 1))
@@ -446,6 +476,65 @@ func _open_rest_modal() -> void:
 			_advance_floor_after_non_battle()
 		)
 		v.add_child(b)
+
+func _open_shop_modal() -> void:
+	_modal_layer.mouse_filter = Control.MOUSE_FILTER_STOP
+	var dim := ColorRect.new()
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.color = Color(0.03, 0.04, 0.06, 0.86)
+	_modal_layer.add_child(dim)
+
+	var panel := PanelContainer.new()
+	panel.position = Vector2(310, 165)
+	panel.size = Vector2(660, 400)
+	InkTheme.apply_ink_panel(panel, 18.0)
+	dim.add_child(panel)
+
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	panel.add_child(v)
+
+	var ttl := Label.new()
+	ttl.add_theme_font_size_override("font_size", InkTheme.fs(22))
+	ttl.add_theme_color_override("font_color", InkTheme.GOLD_BRIGHT)
+	ttl.text = "妖商秘阁 塔内交易（塔内暂存灵石 %d）" % int(GameState.active_tower_run.get("loot_stones", 0))
+	v.add_child(ttl)
+
+	var msg_lbl := Label.new()
+	msg_lbl.add_theme_font_size_override("font_size", InkTheme.fs(14))
+	msg_lbl.add_theme_color_override("font_color", InkTheme.PAPER)
+	msg_lbl.text = "塔中散修只认本趟塔内暂存灵石，所购镇妖弱化符将在下场塔战立即生效"
+	v.add_child(msg_lbl)
+
+	for spec in [
+		["天道赐福残卷（耗 120 塔内灵石，随机得一道赐福）", "blessing"],
+		["镇妖弱化符（耗 80 塔内灵石，下场妖敌气血 -20%）", "debuff"],
+		["回春生肌散（耗 70 塔内灵石，治愈重伤弟子并稳固道心）", "heal"]
+	]:
+		var b := Button.new()
+		b.text = spec[0]
+		b.custom_minimum_size = Vector2(0, 48)
+		InkTheme.apply_button_variant(b, "gold")
+		InkTheme.bind_button_juice(b)
+		b.pressed.connect(func():
+			var res := GameState.tower_shop_buy(spec[1])
+			msg_lbl.text = res
+			ttl.text = "妖商秘阁 塔内交易（塔内暂存灵石 %d）" % int(GameState.active_tower_run.get("loot_stones", 0))
+			_refresh_view()
+		)
+		v.add_child(b)
+
+	var leave_b := Button.new()
+	leave_b.text = "离开秘阁，继续登塔"
+	leave_b.custom_minimum_size = Vector2(0, 46)
+	InkTheme.apply_button_variant(leave_b, "primary")
+	InkTheme.bind_button_juice(leave_b)
+	leave_b.pressed.connect(func():
+		dim.queue_free()
+		_modal_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_advance_floor_after_non_battle()
+	)
+	v.add_child(leave_b)
 
 func _show_summary_modal(victory: bool) -> void:
 	var res := GameState.finish_tower_run(victory)

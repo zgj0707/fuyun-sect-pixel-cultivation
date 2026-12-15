@@ -1236,13 +1236,17 @@ func _render_beauty() -> void:
 		var bid := str(b.id)
 		var bst := GameState.get_beauty_state(bid)
 		var unlocked := bool(bst.get("unlocked", false))
+		var met := bool(bst.get("met", false))
+		var bonded := bool(bst.get("bonded_story_done", false))
 		var is_act := (GameState.active_beauty_id == bid and unlocked)
 		if bid == _selected_beauty:
 			sel_b = b
 		var btn := Button.new()
-		var tag := "主护道" if is_act else (GameState.get_beauty_stage(int(bst.get("affinity", 0))) if unlocked else "未结缘")
+		var tag := "主护道" if is_act else (GameState.get_beauty_stage(int(bst.get("affinity", 0))) if unlocked else ("已相识" if met else "未相识"))
+		if bonded and not is_act:
+			tag += " 盛装"
 		btn.text = "%s  %s\n%s" % [b.name, tag, b.title]
-		btn.icon = PixelArtGen.get_portrait_texture(str(b.portrait))
+		btn.icon = PixelArtGen.get_portrait_texture(GameState.get_beauty_portrait_key(bid))
 		btn.expand_icon = true
 		btn.custom_minimum_size = Vector2(0, 76)
 		InkTheme.apply_button_variant(btn, "gold" if _selected_beauty == bid else ("primary" if unlocked else "default"))
@@ -1257,19 +1261,21 @@ func _render_beauty() -> void:
 	cols.add_child(mid)
 	var mv := VBoxContainer.new()
 	mv.alignment = BoxContainer.ALIGNMENT_CENTER
-	mv.add_theme_constant_override("separation", 10)
+	mv.add_theme_constant_override("separation", 8)
 	mid.add_child(mv)
 
 	var sbst := GameState.get_beauty_state(str(sel_b.id))
+	var s_met := bool(sbst.get("met", false))
 	var s_unlocked := bool(sbst.get("unlocked", false))
+	var s_bonded := bool(sbst.get("bonded_story_done", false))
 	var aff := int(sbst.get("affinity", 0))
 
 	var port := TextureRect.new()
-	port.custom_minimum_size = Vector2(180, 180)
+	port.custom_minimum_size = Vector2(196, 196)
 	port.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	port.texture = PixelArtGen.get_portrait_texture(str(sel_b.portrait))
+	port.texture = PixelArtGen.get_portrait_texture(GameState.get_beauty_portrait_key(str(sel_b.id)))
 	if not s_unlocked:
-		port.modulate = Color(0.55, 0.58, 0.62, 0.85)
+		port.modulate = Color(0.72, 0.75, 0.78, 0.92) if s_met else Color(0.50, 0.54, 0.58, 0.85)
 	mv.add_child(port)
 
 	var bname := Label.new()
@@ -1281,7 +1287,7 @@ func _render_beauty() -> void:
 	mv.add_child(bname)
 
 	var aff_bar := ProgressBar.new()
-	aff_bar.custom_minimum_size = Vector2(0, 20)
+	aff_bar.custom_minimum_size = Vector2(0, 18)
 	aff_bar.max_value = 180.0
 	aff_bar.value = minf(180.0, float(aff))
 	aff_bar.show_percentage = false
@@ -1290,10 +1296,23 @@ func _render_beauty() -> void:
 
 	var aff_lbl := Label.new()
 	aff_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	aff_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	aff_lbl.add_theme_font_size_override("font_size", 13)
 	aff_lbl.add_theme_color_override("font_color", InkTheme.INK_DARK)
 	aff_lbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0))
 	aff_lbl.text = "%s (好感 %d)" % [GameState.get_beauty_stage(aff), aff] if s_unlocked else str(sel_b.unlock_desc)
 	mv.add_child(aff_lbl)
+
+	if s_bonded:
+		var skin_b := Button.new()
+		skin_b.text = "换回初识常服" if bool(sbst.get("use_bonded_skin", true)) else "换上道侣盛装"
+		skin_b.custom_minimum_size = Vector2(150, 32)
+		InkTheme.bind_button_juice(skin_b)
+		skin_b.pressed.connect(func():
+			_feedback_lbl.text = GameState.toggle_beauty_skin(str(sel_b.id))
+			_render()
+		)
+		mv.add_child(skin_b)
 
 	# 右栏：护道光环 + 战场[G]援护绝学 + 双修赠礼互动
 	var right := PanelContainer.new()
@@ -1314,18 +1333,46 @@ func _render_beauty() -> void:
 	) % [sel_b.aura_desc, sel_b.skill_name, sel_b.skill_desc, GameState.love_tokens, GameState.spirit_stones]
 	rv.add_child(info)
 
-	if not s_unlocked:
+	if not s_met:
+		var meet_btn := Button.new()
+		meet_btn.text = "前往初遇相识剧情任务"
+		meet_btn.custom_minimum_size = Vector2(0, 48)
+		InkTheme.apply_button_variant(meet_btn, "gold")
+		InkTheme.bind_button_juice(meet_btn)
+		meet_btn.pressed.connect(func(): _open_story_modal(str(sel_b.get("meet_story_id", "story_meet_su_qingli")), false))
+		rv.add_child(meet_btn)
+	elif not s_unlocked:
+		var chk := GameState.can_unlock_beauty(str(sel_b.id))
+		var chk_lbl := Label.new()
+		chk_lbl.add_theme_font_size_override("font_size", 13)
+		chk_lbl.add_theme_color_override("font_color", InkTheme.JADE_LIGHT if bool(chk.ok) else InkTheme.CINNABAR)
+		chk_lbl.text = "结缘校验：" + str(chk.msg)
+		rv.add_child(chk_lbl)
+
+		var row_un := HBoxContainer.new()
+		row_un.add_theme_constant_override("separation", 8)
+		rv.add_child(row_un)
+
 		var un_btn := Button.new()
-		un_btn.text = "结缘迎入红颜阁"
-		un_btn.custom_minimum_size = Vector2(0, 48)
-		InkTheme.apply_button_variant(un_btn, "gold")
+		un_btn.text = "正式迎娶结缘"
+		un_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		un_btn.custom_minimum_size = Vector2(0, 46)
+		InkTheme.apply_button_variant(un_btn, "gold" if bool(chk.ok) else "default")
 		InkTheme.bind_button_juice(un_btn)
 		un_btn.pressed.connect(func():
 			_feedback_lbl.text = GameState.unlock_beauty(str(sel_b.id))
-			AudioMgr.play_sfx("beauty_chime", -4.0, 0.03)
+			if _feedback_lbl.text.find("正式") >= 0:
+				AudioMgr.play_sfx("beauty_chime", -4.0, 0.03)
 			_render()
 		)
-		rv.add_child(un_btn)
+		row_un.add_child(un_btn)
+
+		var re_meet := Button.new()
+		re_meet.text = "重温初遇"
+		re_meet.custom_minimum_size = Vector2(110, 46)
+		InkTheme.bind_button_juice(re_meet)
+		re_meet.pressed.connect(func(): _open_story_modal(str(sel_b.get("meet_story_id", "story_meet_su_qingli")), true))
+		row_un.add_child(re_meet)
 	else:
 		var row1 := HBoxContainer.new()
 		row1.add_theme_constant_override("separation", 8)
@@ -1334,7 +1381,7 @@ func _render_beauty() -> void:
 		var act_btn := Button.new()
 		act_btn.text = "当前主护道" if GameState.active_beauty_id == str(sel_b.id) else "设为主护道"
 		act_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		act_btn.custom_minimum_size = Vector2(0, 44)
+		act_btn.custom_minimum_size = Vector2(0, 42)
 		act_btn.disabled = (GameState.active_beauty_id == str(sel_b.id))
 		InkTheme.apply_button_variant(act_btn, "primary")
 		InkTheme.bind_button_juice(act_btn)
@@ -1347,7 +1394,7 @@ func _render_beauty() -> void:
 		var dual_btn := Button.new()
 		dual_btn.text = "每日双修吐纳"
 		dual_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		dual_btn.custom_minimum_size = Vector2(0, 44)
+		dual_btn.custom_minimum_size = Vector2(0, 42)
 		InkTheme.apply_button_variant(dual_btn, "gold")
 		InkTheme.bind_button_juice(dual_btn)
 		dual_btn.pressed.connect(func():
@@ -1364,7 +1411,7 @@ func _render_beauty() -> void:
 			var gb := Button.new()
 			gb.text = gspec[0]
 			gb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			gb.custom_minimum_size = Vector2(0, 40)
+			gb.custom_minimum_size = Vector2(0, 38)
 			InkTheme.bind_button_juice(gb)
 			gb.pressed.connect(func():
 				_feedback_lbl.text = GameState.gift_beauty(str(sel_b.id), gspec[1])
@@ -1372,14 +1419,36 @@ func _render_beauty() -> void:
 			)
 			row2.add_child(gb)
 
+		var row3 := HBoxContainer.new()
+		row3.add_theme_constant_override("separation", 8)
+		rv.add_child(row3)
+
 		var st_btn := Button.new()
 		var st_id := "story_" + str(sel_b.id)
-		st_btn.text = "重温仙缘往事" if GameState.has_seen_story(st_id) else "开启仙缘剧情 (+好感)"
-		st_btn.custom_minimum_size = Vector2(0, 40)
-		InkTheme.apply_button_variant(st_btn, "gold" if not GameState.has_seen_story(st_id) else "default")
+		st_btn.text = "重温仙缘往事" if GameState.has_seen_story(st_id) else "仙缘剧情 (+好感)"
+		st_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		st_btn.custom_minimum_size = Vector2(0, 38)
+		InkTheme.apply_button_variant(st_btn, "default")
 		InkTheme.bind_button_juice(st_btn)
 		st_btn.pressed.connect(func(): _open_story_modal(st_id, GameState.has_seen_story(st_id)))
-		rv.add_child(st_btn)
+		row3.add_child(st_btn)
+
+		var bond_btn := Button.new()
+		var bond_id := str(sel_b.get("bond_story_id", "story_bond_su_qingli"))
+		bond_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		bond_btn.custom_minimum_size = Vector2(0, 38)
+		if s_bonded:
+			bond_btn.text = "重温同心大典"
+			InkTheme.apply_button_variant(bond_btn, "primary")
+		elif aff >= 80:
+			bond_btn.text = "开启同心大典 (觉醒盛装)"
+			InkTheme.apply_button_variant(bond_btn, "gold")
+		else:
+			bond_btn.text = "同心大典 (需好感80)"
+			bond_btn.disabled = true
+		InkTheme.bind_button_juice(bond_btn)
+		bond_btn.pressed.connect(func(): _open_story_modal(bond_id, s_bonded))
+		row3.add_child(bond_btn)
 
 func _open_story_modal(story_id: String, replay: bool = false) -> void:
 	if _frame != null:

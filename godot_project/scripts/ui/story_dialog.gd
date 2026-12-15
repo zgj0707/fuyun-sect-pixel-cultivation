@@ -218,6 +218,10 @@ func _show_choices() -> void:
 		InkTheme.bind_button_juice(b)
 		b.pressed.connect(func():
 			GameState.mark_story_seen(sid)
+			if str(_story.get("beauty_meet_id", "")) != "":
+				GameState.complete_beauty_meet(str(_story.beauty_meet_id))
+			if str(_story.get("beauty_bond_id", "")) != "":
+				GameState.complete_beauty_bond(str(_story.beauty_bond_id))
 			var msg := GameState.apply_story_reward(ch.get("reward", {}))
 			AudioMgr.play_sfx("event_chime", -4.0, 0.03)
 			story_finished.emit(sid, msg)
@@ -232,6 +236,10 @@ func _on_skip() -> void:
 	var msg := ""
 	if not GameState.has_seen_story(sid) and not _is_replay:
 		GameState.mark_story_seen(sid)
+		if str(_story.get("beauty_meet_id", "")) != "":
+			GameState.complete_beauty_meet(str(_story.beauty_meet_id))
+		if str(_story.get("beauty_bond_id", "")) != "":
+			GameState.complete_beauty_bond(str(_story.beauty_bond_id))
 		var choices: Array = _story.get("choices", [])
 		if choices.size() > 0:
 			msg = GameState.apply_story_reward(choices[0].get("reward", {}))

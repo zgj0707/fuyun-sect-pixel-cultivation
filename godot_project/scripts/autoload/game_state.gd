@@ -273,29 +273,41 @@ const DISCIPLE_TRAITS := [
 
 const BEAUTY_DEFS := [
 	{
-		"id": "su_qingli", "name": "苏清璃", "title": "青云冷月剑仙", "portrait": "portrait_su_qingli",
-		"unlock_type": "free", "unlock_desc": "初出茅庐即可相邀入宗结缘",
+		"id": "su_qingli", "name": "苏清璃", "title": "青云冷月剑仙",
+		"portrait": "portrait_su_qingli", "bonded_portrait": "portrait_su_qingli_bonded",
+		"meet_story_id": "story_meet_su_qingli", "bond_story_id": "story_bond_su_qingli",
+		"unlock_type": "power_stones", "req_power": 2800, "unlock_cost": 160,
+		"unlock_desc": "先完成初遇相识剧情，且全宗战力达 2800、备 160 灵石剑礼方可结缘",
 		"aura_desc": "剑修与掌门攻击 +10% 暴击率 +5%",
 		"skill_name": "冷月霜华剑", "skill_desc": "降下冰魄剑雨对全体敌军造成高额伤害并减速 35%",
 		"aura_stats": {"atk_pct": 0.10, "crit_bonus": 0.05, "hp_pct": 0.0, "mana_pct": 0.0}
 	},
 	{
-		"id": "yun_zhi", "name": "云芷", "title": "百草灵谷圣女", "portrait": "portrait_yun_zhi",
-		"unlock_type": "stones", "unlock_cost": 320, "unlock_desc": "备 320 灵石灵礼赴百草谷求亲结缘",
+		"id": "yun_zhi", "name": "云芷", "title": "百草灵谷圣女",
+		"portrait": "portrait_yun_zhi", "bonded_portrait": "portrait_yun_zhi_bonded",
+		"meet_story_id": "story_meet_yun_zhi", "bond_story_id": "story_bond_yun_zhi",
+		"unlock_type": "alchemy_stones", "req_alchemy": 2, "unlock_cost": 420,
+		"unlock_desc": "先完成相识剧情，山门炼丹达 2 次并备 420 灵石灵礼方可结缘",
 		"aura_desc": "全宗气血上限 +12% 战后伤员抢救 +12%",
 		"skill_name": "青木回春雨", "skill_desc": "瞬间治愈全宗友军 22% 气血并提升道心与防线韧性",
 		"aura_stats": {"atk_pct": 0.0, "crit_bonus": 0.0, "hp_pct": 0.12, "mana_pct": 0.0, "heal_bonus": 0.12}
 	},
 	{
-		"id": "lin_wanzhao", "name": "林晚照", "title": "天机星阵传人", "portrait": "portrait_lin_wanzhao",
-		"unlock_type": "tower", "unlock_floor": 3, "unlock_desc": "镇妖古塔通关第 3 层后受邀结缘",
+		"id": "lin_wanzhao", "name": "林晚照", "title": "天机星阵传人",
+		"portrait": "portrait_lin_wanzhao", "bonded_portrait": "portrait_lin_wanzhao_bonded",
+		"meet_story_id": "story_meet_lin_wanzhao", "bond_story_id": "story_bond_lin_wanzhao",
+		"unlock_type": "tower_stones", "unlock_floor": 4, "unlock_cost": 300,
+		"unlock_desc": "先完成相识剧情，通关镇妖古塔第 4 层并备 300 灵石方可结缘",
 		"aura_desc": "战场回灵速度 +22% 神通伤害 +12%",
 		"skill_name": "周天星锁阵", "skill_desc": "星光锁链定身全体敌军 2.2 秒并立即恢复 35 灵力",
 		"aura_stats": {"atk_pct": 0.04, "crit_bonus": 0.0, "hp_pct": 0.0, "mana_pct": 0.22, "spell_pct": 0.12}
 	},
 	{
-		"id": "bai_yaoyao", "name": "白夭夭", "title": "青丘九尾灵狐", "portrait": "portrait_bai_yaoyao",
-		"unlock_type": "token", "unlock_tokens": 2, "unlock_desc": "以 2 枚同心玉佩唤醒青丘灵契结缘",
+		"id": "bai_yaoyao", "name": "白夭夭", "title": "青丘九尾灵狐",
+		"portrait": "portrait_bai_yaoyao", "bonded_portrait": "portrait_bai_yaoyao_bonded",
+		"meet_story_id": "story_meet_bai_yaoyao", "bond_story_id": "story_bond_bai_yaoyao",
+		"unlock_type": "token_realm", "unlock_tokens": 3, "req_realm_idx": 3,
+		"unlock_desc": "先完成相识剧情，掌门达筑基初期且备 3 枚同心玉佩方可结缘",
 		"aura_desc": "全军攻击 +8% 暴击率 +10% 掉落灵石 +15%",
 		"skill_name": "红莲狐火祭", "skill_desc": "召唤青丘狐火焚烧敌阵造成重创并震碎敌军护甲",
 		"aura_stats": {"atk_pct": 0.08, "crit_bonus": 0.10, "hp_pct": 0.04, "mana_pct": 0.08}
@@ -370,6 +382,9 @@ var active_beauty_id: String = "su_qingli"
 var active_tower_run: Dictionary = {}
 var last_battle_won: bool = true
 var seen_stories: Array[String] = []
+var alchemy_count: int = 0
+var market_prices: Dictionary = {"spirit_herb": 1.0, "wolf_fang": 1.0, "blood_core": 1.0}
+var enemy_respawns: Array[Dictionary] = []
 
 var player_name: String = "清虚道长"
 var player_title: String = "浮云宗 少宗主"
@@ -464,6 +479,9 @@ func new_game_defaults() -> void:
 	active_tower_run = {}
 	last_battle_won = true
 	seen_stories = []
+	alchemy_count = 0
+	enemy_respawns = []
+	refresh_market_prices()
 
 	lineage_disciples = [
 		{
@@ -478,10 +496,10 @@ func new_game_defaults() -> void:
 		}
 	]
 	beauties_state = {
-		"su_qingli": {"unlocked": true, "affinity": 30, "dual_day": -1},
-		"yun_zhi": {"unlocked": false, "affinity": 0, "dual_day": -1},
-		"lin_wanzhao": {"unlocked": false, "affinity": 0, "dual_day": -1},
-		"bai_yaoyao": {"unlocked": false, "affinity": 0, "dual_day": -1}
+		"su_qingli": {"met": false, "unlocked": false, "affinity": 0, "dual_day": -1, "bonded_story_done": false, "use_bonded_skin": false},
+		"yun_zhi": {"met": false, "unlocked": false, "affinity": 0, "dual_day": -1, "bonded_story_done": false, "use_bonded_skin": false},
+		"lin_wanzhao": {"met": false, "unlocked": false, "affinity": 0, "dual_day": -1, "bonded_story_done": false, "use_bonded_skin": false},
+		"bai_yaoyao": {"met": false, "unlocked": false, "affinity": 0, "dual_day": -1, "bonded_story_done": false, "use_bonded_skin": false}
 	}
 	day_minutes = 6 * 60 + 30
 	day_count = 15
@@ -812,6 +830,7 @@ func craft_alchemy(recipe_id: String) -> String:
 				return "灵材不足（需 %s ×%d）" % [ITEM_DEFS[mid].name, mcnt]
 			spirit_stones -= cost
 			add_item(recipe_id, 1)
+			alchemy_count += 1
 			quests.craft_pill = true
 			chronicle.append("[炼丹] 开炉炼成【%s】。" % rec.name)
 			state_changed.emit()
@@ -1217,9 +1236,13 @@ func gain_battle_rewards(won: bool, enemy_group: Dictionary, ally_losses_by_uid:
 					b.done = true
 					quests.finish_bounty = true
 			chronicle.append("[捷报] 破敌【%s】，斩敌 %d，缴获 %d 灵石，修为 +%d。" % [enemy_group.get("name", ""), kills, stones, gain_qi])
+			var eid_str := str(enemy_group.get("id", ""))
 			world_enemies.erase(enemy_group)
+			if eid_str != "":
+				enemy_respawns.append({"id": eid_str, "days": 2})
 			if world_enemies.is_empty():
 				world_wave += 1
+				enemy_respawns.clear()
 				chronicle.append("[灵潮] 九州妖魔扫荡一空，灵潮再起（第 %d 劫）！" % world_wave)
 				spawn_world_enemies()
 	else:
@@ -1260,6 +1283,15 @@ func advance_time(minutes_delta: float) -> void:
 		if day_count > 30:
 			day_count = 1
 			month_count += 1
+		refresh_market_prices()
+		var rem_respawns: Array[Dictionary] = []
+		for rp in enemy_respawns:
+			var left_d := int(rp.get("days", 1)) - 1
+			if left_d <= 0:
+				_respawn_single_enemy(str(rp.get("id", "")))
+			else:
+				rem_respawns.append({"id": str(rp.get("id", "")), "days": left_d})
+		enemy_respawns = rem_respawns
 	if int(day_minutes / 60) != prev_hour:
 		state_changed.emit()
 
@@ -1342,7 +1374,8 @@ func save_to_slot(slot: int) -> bool:
 		"sect_prestige": sect_prestige, "tower_best_floor": tower_best_floor,
 		"lineage_disciples": lineage_disciples, "beauties_state": beauties_state,
 		"active_beauty_id": active_beauty_id, "active_tower_run": active_tower_run,
-		"seen_stories": seen_stories,
+		"seen_stories": seen_stories, "alchemy_count": alchemy_count,
+		"market_prices": market_prices, "enemy_respawns": enemy_respawns,
 		"day_minutes": day_minutes, "day_count": day_count, "month_count": month_count, "year_count": year_count,
 		"chronicle": chronicle, "spell_levels": spell_levels,
 		"equipped": equipped, "artifact_refine": artifact_refine,
@@ -1390,6 +1423,7 @@ func load_from_slot(slot: int) -> bool:
 	if typeof(parsed) != TYPE_DICTIONARY:
 		return false
 	var d: Dictionary = parsed
+	new_game_defaults()
 	player_name = str(d.get("player_name", "清虚道长"))
 	player_title = str(d.get("player_title", "浮云宗 少宗主"))
 	player_gender = str(d.get("player_gender", "male"))
@@ -1454,6 +1488,13 @@ func load_from_slot(slot: int) -> bool:
 	seen_stories.clear()
 	for sid in d.get("seen_stories", []):
 		seen_stories.append(str(sid))
+	alchemy_count = int(d.get("alchemy_count", 0))
+	var mp: Variant = d.get("market_prices", {})
+	if typeof(mp) == TYPE_DICTIONARY and not (mp as Dictionary).is_empty():
+		market_prices = mp
+	enemy_respawns.clear()
+	for er in d.get("enemy_respawns", []):
+		enemy_respawns.append(er)
 	state_changed.emit()
 	return true
 
@@ -1667,39 +1708,110 @@ func get_beauty_stage(affinity: int) -> String:
 	return "初识仙缘"
 
 func get_beauty_state(bid: String) -> Dictionary:
-	return beauties_state.get(bid, {"unlocked": false, "affinity": 0, "dual_day": -1})
+	var def_d := {"met": false, "unlocked": false, "affinity": 0, "dual_day": -1, "bonded_story_done": false, "use_bonded_skin": false}
+	var cur: Dictionary = beauties_state.get(bid, def_d)
+	for k in def_d:
+		if not cur.has(k):
+			cur[k] = def_d[k]
+	return cur
 
-func unlock_beauty(bid: String) -> String:
+func get_beauty_portrait_key(bid: String) -> String:
+	for b in BEAUTY_DEFS:
+		if b.id == bid:
+			var st := get_beauty_state(bid)
+			if bool(st.get("bonded_story_done", false)) and bool(st.get("use_bonded_skin", true)):
+				return str(b.get("bonded_portrait", b.portrait))
+			return str(b.portrait)
+	return "portrait_su_qingli"
+
+func complete_beauty_meet(bid: String) -> void:
+	var st := get_beauty_state(bid)
+	st["met"] = true
+	beauties_state[bid] = st
+	state_changed.emit()
+
+func complete_beauty_bond(bid: String) -> void:
+	var st := get_beauty_state(bid)
+	st["bonded_story_done"] = true
+	st["use_bonded_skin"] = true
+	beauties_state[bid] = st
+	state_changed.emit()
+
+func toggle_beauty_skin(bid: String) -> String:
+	var st := get_beauty_state(bid)
+	if not bool(st.get("bonded_story_done", false)):
+		return "完成道侣同心剧情后方可解锁盛装立绘"
+	st["use_bonded_skin"] = not bool(st.get("use_bonded_skin", true))
+	beauties_state[bid] = st
+	state_changed.emit()
+	return "已切换至【%s】" % ("道侣盛装" if bool(st["use_bonded_skin"]) else "初识常服")
+
+func can_unlock_beauty(bid: String) -> Dictionary:
 	var bdef: Dictionary = {}
 	for b in BEAUTY_DEFS:
 		if b.id == bid:
 			bdef = b
 			break
 	if bdef.is_empty():
-		return "未知红颜"
+		return {"ok": false, "msg": "未知红颜"}
 	var st := get_beauty_state(bid)
 	if bool(st.get("unlocked", false)):
-		return "【%s】已入宗门伴修" % bdef.name
+		return {"ok": false, "msg": "已入宗门伴修"}
+	if not bool(st.get("met", false)):
+		return {"ok": false, "msg": "尚未完成初遇相识剧情任务"}
 	match str(bdef.unlock_type):
-		"stones":
-			var cost := int(bdef.get("unlock_cost", 320))
+		"power_stones":
+			var req_p := int(bdef.get("req_power", 2800))
+			var cost := int(bdef.get("unlock_cost", 160))
+			if estimate_player_power() < req_p:
+				return {"ok": false, "msg": "全宗战力未达 %d（当前 %d）" % [req_p, estimate_player_power()]}
 			if spirit_stones < cost:
-				return "灵石不足（求亲需 %d 灵石）" % cost
-			spirit_stones -= cost
-		"tower":
-			var req_f := int(bdef.get("unlock_floor", 3))
+				return {"ok": false, "msg": "灵石不足（需 %d 灵石剑礼）" % cost}
+		"alchemy_stones":
+			var req_a := int(bdef.get("req_alchemy", 2))
+			var cost := int(bdef.get("unlock_cost", 420))
+			if alchemy_count < req_a:
+				return {"ok": false, "msg": "山门炼丹未满 %d 次（当前 %d 次）" % [req_a, alchemy_count]}
+			if spirit_stones < cost:
+				return {"ok": false, "msg": "灵石不足（需 %d 灵石灵礼）" % cost}
+		"tower_stones":
+			var req_f := int(bdef.get("unlock_floor", 4))
+			var cost := int(bdef.get("unlock_cost", 300))
 			if tower_best_floor < req_f:
-				return "需先通关镇妖古塔第 %d 层（当前最高 %d 层）" % [req_f, tower_best_floor]
-		"token":
-			var req_t := int(bdef.get("unlock_tokens", 2))
+				return {"ok": false, "msg": "镇妖古塔未通第 %d 层（当前 %d 层）" % [req_f, tower_best_floor]}
+			if spirit_stones < cost:
+				return {"ok": false, "msg": "灵石不足（需 %d 灵石）" % cost}
+		"token_realm":
+			var req_r := int(bdef.get("req_realm_idx", 3))
+			var req_t := int(bdef.get("unlock_tokens", 3))
+			if realm_idx < req_r:
+				return {"ok": false, "msg": "掌门境界未达【%s】" % REALMS[req_r].name}
 			if love_tokens < req_t:
-				return "同心玉佩不足（需 %d 枚，可通过爬塔或奇遇获取）" % req_t
-			love_tokens -= req_t
-	beauties_state[bid] = {"unlocked": true, "affinity": 20, "dual_day": -1}
+				return {"ok": false, "msg": "同心玉佩不足（需 %d 枚）" % req_t}
+	return {"ok": true, "msg": "条件已齐，可正式结缘"}
+
+func unlock_beauty(bid: String) -> String:
+	var chk := can_unlock_beauty(bid)
+	if not bool(chk.ok):
+		return str(chk.msg)
+	var bdef: Dictionary = {}
+	for b in BEAUTY_DEFS:
+		if b.id == bid:
+			bdef = b
+			break
+	match str(bdef.unlock_type):
+		"power_stones", "alchemy_stones", "tower_stones":
+			spirit_stones -= int(bdef.get("unlock_cost", 0))
+		"token_realm":
+			love_tokens -= int(bdef.get("unlock_tokens", 3))
+	var st := get_beauty_state(bid)
+	st["unlocked"] = true
+	st["affinity"] = maxi(25, int(st.get("affinity", 0)))
+	beauties_state[bid] = st
 	active_beauty_id = bid
-	chronicle.append("[仙缘] 与【%s】结为道缘，相伴修行共抗魔劫。" % bdef.name)
+	chronicle.append("[仙缘] 与【%s】正式结缘，相伴修行共抗魔劫。" % bdef.name)
 	state_changed.emit()
-	return "红颜倾心！【%s】已入浮云宗红颜阁！" % bdef.name
+	return "红颜倾心！【%s】已正式入浮云宗红颜阁！" % bdef.name
 
 func set_active_beauty(bid: String) -> String:
 	var st := get_beauty_state(bid)
@@ -1736,11 +1848,8 @@ func gift_beauty(bid: String, gift_type: String) -> String:
 		add_aff = 45
 		dao_heart = mini(100, dao_heart + 8)
 		msg = "赠予同心玉佩，好感 +45，道心 +8！"
-	beauties_state[bid] = {
-		"unlocked": true,
-		"affinity": int(st.get("affinity", 0)) + add_aff,
-		"dual_day": int(st.get("dual_day", -1))
-	}
+	st["affinity"] = int(st.get("affinity", 0)) + add_aff
+	beauties_state[bid] = st
 	state_changed.emit()
 	return msg
 
@@ -1758,7 +1867,9 @@ func dual_cultivate_beauty(bid: String) -> String:
 	dao_heart = mini(100, dao_heart + 8)
 	var extra_pt := 1 if (aff >= 90 or randf() < 0.45) else 0
 	skill_points += extra_pt
-	beauties_state[bid] = {"unlocked": true, "affinity": aff + 18, "dual_day": today_key}
+	st["affinity"] = aff + 18
+	st["dual_day"] = today_key
+	beauties_state[bid] = st
 	state_changed.emit()
 	var pt_txt := "，灵光顿悟获悟道点 +1" if extra_pt > 0 else ""
 	return "双修吐纳周天！修为 +%d，道心 +8，好感 +18%s！" % [gain_qi, pt_txt]
@@ -1788,7 +1899,7 @@ func get_active_beauty_bonuses() -> Dictionary:
 
 # ==================== 镇妖古塔 (Rogue 爬塔) ====================
 
-func start_tower_run() -> Dictionary:
+func start_tower_run(difficulty: String = "normal") -> Dictionary:
 	var mod_keys := TOWER_MODIFIERS.keys()
 	var floors: Array[Dictionary] = []
 	for f in range(1, 10):
@@ -1812,19 +1923,25 @@ func start_tower_run() -> Dictionary:
 					"id": "f%d_n2" % f, "type": "elite", "title": "魔道精英坛",
 					"mod_id": m2, "desc": "强敌环伺，战后必出珍品以上赐福与悟道残页。"
 				})
+				choices.append({
+					"id": "f%d_n3" % f, "type": "shop", "title": "妖商秘阁",
+					"mod_id": "", "desc": "以塔内暂存灵石换取稀有赐福、镇妖符或全宗疗伤。"
+				})
 			else:
 				var ev: Dictionary = TOWER_EVENTS[randi() % TOWER_EVENTS.size()]
 				choices.append({
 					"id": "f%d_n2" % f, "type": "event", "title": "奇遇 " + str(ev.title),
 					"event_id": ev.id, "mod_id": "", "desc": "古塔深处的未解遗迹，蕴含机缘或抉择。"
 				})
-			choices.append({
-				"id": "f%d_n3" % f, "type": "rest", "title": "灵泉石室",
-				"mod_id": "", "desc": "暂歇调息，治愈伤员或汲取古塔灵气。"
-			})
+				choices.append({
+					"id": "f%d_n3" % f, "type": "rest", "title": "灵泉石室",
+					"mod_id": "", "desc": "暂歇调息，治愈伤员或汲取古塔灵气。"
+				})
 		floors.append({"floor": f, "nodes": choices})
+	var diff_key := difficulty if difficulty in ["normal", "spirit", "heaven"] else "normal"
 	active_tower_run = {
 		"active": true,
+		"difficulty": diff_key,
 		"floor": 1,
 		"max_floor": 9,
 		"floors": floors,
@@ -1832,6 +1949,7 @@ func start_tower_run() -> Dictionary:
 		"pending_blessing": false,
 		"pending_rare": false,
 		"pending_node": {},
+		"debuff_next": false,
 		"loot_stones": 0,
 		"loot_qi": 0,
 		"loot_pages": 0,
@@ -1840,10 +1958,22 @@ func start_tower_run() -> Dictionary:
 	state_changed.emit()
 	return active_tower_run
 
+func get_tower_diff_info() -> Dictionary:
+	var dk := str(active_tower_run.get("difficulty", "normal"))
+	if dk == "heaven":
+		return {"id": "heaven", "name": "天劫", "enemy_mult": 1.38, "loot_mult": 1.90}
+	elif dk == "spirit":
+		return {"id": "spirit", "name": "灵劫", "enemy_mult": 1.18, "loot_mult": 1.40}
+	return {"id": "normal", "name": "凡劫", "enemy_mult": 1.0, "loot_mult": 1.0}
+
 func build_tower_enemy_group(floor_num: int, node_dict: Dictionary) -> Dictionary:
 	var ntype := str(node_dict.get("type", "battle"))
 	var mod_id := str(node_dict.get("mod_id", "thunder_domain"))
-	var wscale := 0.85 + float(floor_num) * 0.16 + (0.22 if ntype == "elite" else 0.0)
+	var dinfo := get_tower_diff_info()
+	var wscale := (0.85 + float(floor_num) * 0.16 + (0.22 if ntype == "elite" else 0.0)) * float(dinfo.enemy_mult)
+	var hp_debuff := 0.80 if bool(active_tower_run.get("debuff_next", false)) else 1.0
+	if not active_tower_run.is_empty():
+		active_tower_run["debuff_next"] = false
 	var sqs: Array[Dictionary] = []
 	var role_k := "beast_wolf"
 	var ename := "古塔第 %d 层妖阵" % floor_num
@@ -1869,7 +1999,7 @@ func build_tower_enemy_group(floor_num: int, node_dict: Dictionary) -> Dictionar
 		sqs = [{"unit_id": role_k, "count": 5 + floor_num}, {"unit_id": "enemy_sect", "count": mini(4, floor_num / 2 + 1)}]
 	return {
 		"id": "tower_f%d" % floor_num, "name": ename, "faction": "镇妖古塔", "role_key": role_k,
-		"wave_scale": wscale, "squads": sqs, "reward_stones": 120 + floor_num * 45,
+		"wave_scale": wscale, "hp_debuff": hp_debuff, "squads": sqs, "reward_stones": int(round(float(120 + floor_num * 45) * float(dinfo.loot_mult))),
 		"loot_pool": ["blood_core" if floor_num >= 4 else "wolf_fang"],
 		"is_tower": true, "tower_floor": floor_num, "tower_node_type": ntype, "tower_mod": mod_id,
 		"formation_hint": "塔内法则：%s" % TOWER_MODIFIERS.get(mod_id, {}).get("name", "无")
@@ -1930,10 +2060,11 @@ func finish_tower_run(victory: bool) -> Dictionary:
 	if cleared > tower_best_floor:
 		tower_best_floor = cleared
 	var tb := get_tower_bonuses()
-	var loot_mult := 1.0 + float(tb.get("tower_loot_pct", 0.0))
+	var dinfo := get_tower_diff_info()
+	var loot_mult := (1.0 + float(tb.get("tower_loot_pct", 0.0))) * float(dinfo.loot_mult)
 	var stones := int(round(float(active_tower_run.get("loot_stones", 0) + cleared * 70) * loot_mult))
-	var qi := int(active_tower_run.get("loot_qi", 0)) + cleared * 45
-	var pages := int(active_tower_run.get("loot_pages", 0)) + (2 if victory else (1 if cleared >= 3 else 0))
+	var qi := int(round(float(int(active_tower_run.get("loot_qi", 0)) + cleared * 45) * float(dinfo.loot_mult)))
+	var pages := int(active_tower_run.get("loot_pages", 0)) + (2 if victory else (1 if cleared >= 3 else 0)) + (1 if str(dinfo.id) == "heaven" and cleared >= 6 else 0)
 	var tokens := int(active_tower_run.get("loot_tokens", 0)) + (1 if cleared >= 5 else 0)
 	spirit_stones += stones
 	cultivation_qi += qi
@@ -1944,3 +2075,112 @@ func finish_tower_run(victory: bool) -> Dictionary:
 	chronicle.append("[镇妖塔] 征战至第 %d 层，带回灵石 +%d、修为 +%d、悟道残页 +%d！" % [cleared, stones, qi, pages])
 	state_changed.emit()
 	return {"stones": stones, "qi": qi, "pages": pages, "tokens": tokens, "floor": cleared}
+
+func get_tower_synergies() -> Dictionary:
+	var counts: Dictionary = {}
+	for bid in active_tower_run.get("blessings", []):
+		for b in TOWER_BLESSINGS:
+			if b.id == str(bid):
+				var p := str(b.path)
+				counts[p] = int(counts.get(p, 0)) + 1
+				break
+	var tags: Array[String] = []
+	var atk_pct := 0.0
+	var hp_pct := 0.0
+	var mana_pct := 0.0
+	if int(counts.get("剑道", 0)) >= 2:
+		tags.append("剑魄共鸣 剑攻+12%")
+		atk_pct += 0.12
+	if int(counts.get("体道", 0)) >= 2:
+		tags.append("金身护塔 全血+15%")
+		hp_pct += 0.15
+	if int(counts.get("符道", 0)) >= 2 or int(counts.get("阵道", 0)) >= 2:
+		tags.append("阵符同辉 回灵+20%")
+		mana_pct += 0.20
+	return {"tags": tags, "atk_pct": atk_pct, "hp_pct": hp_pct, "mana_pct": mana_pct}
+
+func tower_shop_buy(action_id: String) -> String:
+	if active_tower_run.is_empty():
+		return "未在古塔中"
+	var ls := int(active_tower_run.get("loot_stones", 0))
+	if action_id == "blessing":
+		if ls < 120:
+			return "塔内暂存灵石不足（需 120）"
+		active_tower_run["loot_stones"] = ls - 120
+		var ch := get_tower_blessing_choices(1, true)
+		if ch.size() > 0:
+			apply_tower_blessing(str(ch[0].id))
+			return "购得天道赐福【%s】！" % ch[0].name
+		return "暂无新赐福可购"
+	elif action_id == "debuff":
+		if ls < 80:
+			return "塔内暂存灵石不足（需 80）"
+		active_tower_run["loot_stones"] = ls - 80
+		active_tower_run["debuff_next"] = true
+		state_changed.emit()
+		return "购得【镇妖弱化符】，下场敌人气血削减 20%！"
+	elif action_id == "heal":
+		if ls < 70:
+			return "塔内暂存灵石不足（需 70）"
+		active_tower_run["loot_stones"] = ls - 70
+		var c := heal_wounded(999)
+		dao_heart = mini(100, dao_heart + 10)
+		state_changed.emit()
+		return "妖商灵泉洗伤！治愈 %d 名伤员，道心 +10！" % c
+	return "未知商品"
+
+# ==================== 四季灵候、动态行情与独立刷怪 ====================
+
+func get_season_info() -> Dictionary:
+	var m := ((month_count - 1) % 12) + 1
+	if m >= 3 and m <= 5:
+		return {"name": "春", "desc": "木灵充沛 回血效率微升"}
+	elif m >= 6 and m <= 8:
+		return {"name": "夏", "desc": "离火炽盛 符法神通略增"}
+	elif m >= 9 and m <= 11:
+		return {"name": "秋", "desc": "庚金肃杀 剑修锋芒更盛"}
+	return {"name": "冬", "desc": "玄水凝气 灵力回复略增"}
+
+func refresh_market_prices() -> void:
+	for mid in ["spirit_herb", "wolf_fang", "blood_core"]:
+		market_prices[mid] = snappedf(randf_range(0.75, 1.45), 0.05)
+
+func get_market_sell_price(item_id: String) -> int:
+	var base := int(ITEM_DEFS.get(item_id, {}).get("price", 30))
+	var mult := float(market_prices.get(item_id, 1.0))
+	return maxi(10, int(round(float(base) * 0.85 * mult)))
+
+func get_market_trend_label(item_id: String) -> String:
+	var mult := float(market_prices.get(item_id, 1.0))
+	if mult >= 1.20:
+		return "紧俏高价"
+	elif mult <= 0.88:
+		return "充裕低价"
+	return "行情平稳"
+
+func sell_item_at_market(item_id: String, count: int = 1) -> String:
+	if not ITEM_DEFS.has(item_id):
+		return "未知物品"
+	if not remove_item(item_id, count):
+		return "持有数量不足"
+	var gain := get_market_sell_price(item_id) * count
+	spirit_stones += gain
+	state_changed.emit()
+	return "按今日行情售出【%s】×%d，获灵石 +%d！" % [ITEM_DEFS[item_id].name, count, gain]
+
+func _respawn_single_enemy(eid: String) -> void:
+	for existing in world_enemies:
+		if str(existing.id) == eid:
+			return
+	var wscale := 1.0 + float(world_wave - 1) * 0.18
+	var extra := mini(4, world_wave - 1)
+	var templates := {
+		"e1": {"id": "e1", "name": "黑风岭妖狼群", "faction": "妖兽", "role_key": "beast_wolf", "pos": Vector2(740, 490), "origin": Vector2(740, 490), "wave_scale": wscale, "formation_hint": "群狼散扑之势，列稳玄龟守元阵迎击。", "squads": [{"unit_id": "beast_wolf", "count": 7 + extra}], "reward_stones": int(160 * wscale), "loot_pool": ["wolf_fang", "spirit_herb"]},
+		"e2": {"id": "e2", "name": "血煞门劫修小队", "faction": "魔道", "role_key": "demon", "pos": Vector2(1060, 430), "origin": Vector2(1060, 430), "wave_scale": wscale, "formation_hint": "魔道劫修嗜杀猛冲，建议切结阵固守。", "squads": [{"unit_id": "demon", "count": 6 + extra}, {"unit_id": "beast_wolf", "count": 3}], "reward_stones": int(240 * wscale), "loot_pool": ["blood_core", "fire_talisman"]},
+		"e3": {"id": "e3", "name": "赤阳宗巡山队", "faction": "敌宗", "role_key": "enemy_sect", "pos": Vector2(1220, 220), "origin": Vector2(1220, 220), "wave_scale": wscale, "formation_hint": "赤阳宗体修顶前剑修齐射，宜以破军阵破之。", "squads": [{"unit_id": "enemy_sect", "count": 7 + extra}, {"unit_id": "inner_tank", "count": 2}], "reward_stones": int(310 * wscale), "loot_pool": ["iron_sword", "spirit_herb"]},
+		"e4": {"id": "e4", "name": "寒潭黑水玄蛟", "faction": "妖兽首领", "role_key": "beast_wyrm", "pos": Vector2(760, 190), "origin": Vector2(760, 190), "wave_scale": wscale, "formation_hint": "化形妖兽统领狼群，注意规避蓄力重击。", "squads": [{"unit_id": "beast_wyrm", "count": 1}, {"unit_id": "beast_wolf", "count": 6 + extra}], "reward_stones": int(520 * wscale), "loot_pool": ["blood_core", "array_plate", "wind_robe"]},
+		"e5": {"id": "e5", "name": "上古剑冢傀儡阵", "faction": "古阵遗族", "role_key": "ancient_golem", "pos": Vector2(1420, 340), "origin": Vector2(1420, 340), "wave_scale": wscale, "formation_hint": "上古青铜剑傀儡防御极高，宜施放五行天雷破甲。", "squads": [{"unit_id": "ancient_golem", "count": 2 + mini(2, world_wave - 1)}, {"unit_id": "enemy_sect", "count": 4 + extra}], "reward_stones": int(440 * wscale), "loot_pool": ["blood_core", "jade_sword", "spirit_pet"]}
+	}
+	if templates.has(eid):
+		world_enemies.append(templates[eid])
+		chronicle.append("[妖踪] %s 再度现身九州！" % templates[eid].name)
