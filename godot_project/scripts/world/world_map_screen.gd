@@ -27,6 +27,7 @@ var _s1_btn: Button
 var _s2_btn: Button
 var _camp_btn: Button
 var _ad_gift_btn: Button
+var _checkin_btn: Button
 var _log_panel: PanelContainer
 var _log_lbl: Label
 var _modal_layer: Control
@@ -70,6 +71,8 @@ func _ready() -> void:
 	_build_hud()
 	if not raid_result.is_empty():
 		_log_lbl.text = str(raid_result.get("msg", "")) + ("，获得灵石 %d" % int(raid_result.get("stones", 0)) if GameState.last_battle_won else "")
+		if GameState.last_battle_won:
+			_show_toast(_log_lbl.text)
 	GameState.state_changed.connect(_refresh_hud)
 	InkTheme.settings_changed.connect(_on_settings_changed)
 	_refresh_hud()
@@ -231,6 +234,11 @@ func _gui_input(event: InputEvent) -> void:
 			if event.position.y < 64 or event.position.y > 640:
 				return
 			var wpos := _screen_to_world(event.position)
+			for sid in GameState.strongholds:
+				var sh: Dictionary = GameState.strongholds[sid]
+				if wpos.distance_to(sh.get("pos", Vector2.ZERO)) < 35.0:
+					_show_stronghold(str(sid))
+					return
 			for caravan in GameState.world_caravans:
 				if int(caravan.get("cooldown_days", 0)) <= 0 and wpos.distance_to(caravan.get("pos", Vector2.ZERO)) < 35.0:
 					if GameState.world_pos.distance_to(caravan.get("pos", Vector2.ZERO)) < 70.0:
@@ -306,6 +314,15 @@ func _draw() -> void:
 		if stype == "vein":
 			tag = " 已护脉" if bool(GameState.controlled_veins.get(s.id, {}).get("claimed", false)) else " 灵脉"
 		_draw_nameplate(font, p + Vector2(0, 44.0), s.name + tag, InkTheme.PAPER, InkTheme.JADE_LIGHT if stype == "vein" else InkTheme.GOLD, 14)
+
+	for sid in GameState.strongholds:
+		var sh: Dictionary = GameState.strongholds[sid]
+		var sp: Vector2 = sh.get("pos", Vector2.ZERO)
+		var owned: bool = str(sh.get("owner", "")) == "player"
+		var flag_color: Color = Color("#56b9a0") if owned else Color("#8b3034")
+		draw_line(sp + Vector2(-8, 14), sp + Vector2(-8, -25), Color("#d5ba78"), 3.0)
+		draw_colored_polygon(PackedVector2Array([sp + Vector2(-7, -25), sp + Vector2(17, -19), sp + Vector2(-7, -9)]), flag_color)
+		_draw_nameplate(font, sp + Vector2(0, 30), ("[浮云据点] " if owned else "[敌据点] ") + str(sh.get("name", "")), InkTheme.PAPER, flag_color, 14)
 
 	for e in GameState.world_enemies:
 		var p: Vector2 = e.pos
@@ -431,6 +448,10 @@ func _build_hud() -> void:
 				_refresh_hud()
 		)
 	)
+	_checkin_btn = Button.new()
+	_checkin_btn.position = Vector2(1040, 134)
+	add_child(_checkin_btn)
+	_checkin_btn.pressed.connect(_show_checkin)
 	_aid_btn = Button.new()
 	_aid_btn.text = "驰援灵脉"
 	_aid_btn.position = Vector2(850, 58)
@@ -561,6 +582,9 @@ func _make_hud_chip(parent: HBoxContainer, icon_key: String, col: Color) -> Labe
 	return lb
 
 func _refresh_hud() -> void:
+	var can_checkin: bool = GameState.can_claim_seven_day_checkin()
+	_checkin_btn.text = "七日签到(可领)" if can_checkin else "七日签到(%d/7)" % GameState.checkin_days_claimed
+	InkTheme.apply_button_variant(_checkin_btn, "gold" if can_checkin else "default")
 	_aid_btn.visible = bool(GameState.vein_raid_event.get("active", false))
 	_ad_gift_btn.text = "仙缘赐礼(%d/%d)" % [GameState.get_ad_remaining("supply_gift"), GameState.get_ad_limit("supply_gift")]
 	_ad_gift_btn.disabled = GameState.get_ad_remaining("supply_gift") <= 0
@@ -1477,6 +1501,7 @@ func _update_world_parties(delta: float) -> void:
 			if bool(caravan.get("escort_active", false)):
 				var result: Dictionary = GameState.complete_caravan_escort(str(caravan.get("id", "")))
 				_log_lbl.text = "护镖完成，获得灵石 %d" % int(result.get("stones", 0))
+				_show_toast(_log_lbl.text)
 			else:
 				var old_from: String = str(caravan.get("from_loc", ""))
 				caravan["from_loc"] = caravan.get("to_loc", "")
@@ -1547,3 +1572,153 @@ func _show_caravan(caravan: Dictionary) -> void:
 			else:
 				panel.queue_free()
 		)
+
+func _show_toast(msg: String, col: Color = Color("#f5d275")) -> void:
+	var label: Label = Label.new()
+	label.text = msg
+	label.position = Vector2(320, 120)
+	label.size = Vector2(640, 40)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.add_theme_color_override("font_color", col)
+	label.add_theme_font_size_override("font_size", 22)
+	add_child(label)
+	AudioMgr.play_sfx("level_up", -5.0, 0.04)
+	var tween: Tween = create_tween().set_parallel(true)
+	tween.tween_property(label, "position:y", 75.0, 1.8)
+	tween.tween_property(label, "modulate:a", 0.0, 1.8)
+	tween.chain().tween_callback(label.queue_free)
+
+
+func _show_stronghold(sh_id: String) -> void:
+	var sh: Dictionary = GameState.strongholds.get(sh_id, {})
+	if sh.is_empty():
+		return
+	var panel: PanelContainer = PanelContainer.new()
+	panel.position = Vector2(380, 170)
+	panel.custom_minimum_size = Vector2(520, 0)
+	InkTheme.apply_ink_panel(panel, 12.0)
+	_modal_layer.add_child(panel)
+	var box: VBoxContainer = VBoxContainer.new()
+	box.add_theme_constant_override("separation", 8)
+	panel.add_child(box)
+	var label: Label = Label.new()
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(label)
+	var owned: bool = str(sh.get("owner", "")) == "player"
+	if not owned:
+		label.text = "据点军情：%s\n守军战力：%d\n每日产税：灵石 %d，修为灵气 %d" % [str(sh.get("name", "")), int(sh.get("power", 0)), int(sh.get("daily_stones", 0)), int(sh.get("daily_qi", 0))]
+		var attack: Button = Button.new()
+		attack.text = "发起攻城战"
+		InkTheme.apply_button_variant(attack, "gold")
+		box.add_child(attack)
+		attack.pressed.connect(func():
+			var grp: Dictionary = GameState.get_stronghold_battle_group(sh_id)
+			if not grp.is_empty():
+				GameState.world_paused = true
+				panel.queue_free()
+				enter_battle.emit(grp)
+		)
+	else:
+		var guard_id: String = str(sh.get("garrison_id", ""))
+		var guard_text: String = "未驻守" if guard_id == "" else "驻守弟子不可用"
+		for disciple: Dictionary in GameState.sect_roster:
+			if str(disciple.get("id", "")) == guard_id and guard_id != "":
+				guard_text = str(disciple.get("name", guard_id)) + ("（受伤，驻守无效）" if bool(disciple.get("wounded", false)) else "（驻守中）")
+		label.text = "据点军情：%s\n累计税收：灵石 %d，修为灵气 %d\n驻守：%s" % [str(sh.get("name", "")), int(sh.get("stored_stones", 0)), int(sh.get("stored_qi", 0)), guard_text]
+		var tax: Button = Button.new()
+		tax.text = "收取税收"
+		box.add_child(tax)
+		tax.pressed.connect(func():
+			var result: Dictionary = GameState.collect_stronghold_tax(sh_id)
+			_show_toast(str(result.get("msg", "")) + "：灵石 %d，修为灵气 %d" % [int(result.get("stones", 0)), int(result.get("qi", 0))])
+			panel.queue_free()
+			_refresh_hud()
+		)
+		var choices: OptionButton = OptionButton.new()
+		choices.add_item("选择驻守弟子")
+		choices.set_item_metadata(0, "")
+		for disciple: Dictionary in GameState.sect_roster:
+			var did: String = str(disciple.get("id", ""))
+			var unit: Dictionary = GameState.UNIT_DEFS.get(str(disciple.get("unit_id", "")), {})
+			var assigned: bool = false
+			for other_id in GameState.strongholds:
+				var other: Dictionary = GameState.strongholds[other_id]
+				if str(other.get("garrison_id", "")) == did:
+					assigned = true
+			if did != "" and not assigned and not bool(disciple.get("wounded", false)) and int(unit.get("tier", 1)) >= 2 and str(disciple.get("unit_id", "")) != "ancestor":
+				choices.add_item(str(disciple.get("name", did)))
+				choices.set_item_metadata(choices.item_count - 1, did)
+		box.add_child(choices)
+		var assign: Button = Button.new()
+		assign.text = "指派驻守"
+		box.add_child(assign)
+		assign.pressed.connect(func():
+			var did: String = str(choices.get_item_metadata(choices.selected))
+			if did == "":
+				_show_toast("请选择可驻守的弟子")
+				return
+			var result: Dictionary = GameState.assign_stronghold_garrison(sh_id, did)
+			_show_toast(str(result.get("msg", "")))
+			panel.queue_free()
+			_refresh_hud()
+		)
+	var close: Button = Button.new()
+	close.text = "关闭"
+	close.pressed.connect(panel.queue_free)
+	box.add_child(close)
+
+func _show_checkin() -> void:
+	var status: Dictionary = GameState.get_seven_day_checkin_status()
+	var panel: PanelContainer = PanelContainer.new()
+	panel.position = Vector2(250, 110)
+	panel.custom_minimum_size = Vector2(780, 0)
+	InkTheme.apply_ink_panel(panel, 12.0)
+	_modal_layer.add_child(panel)
+	var box: VBoxContainer = VBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	panel.add_child(box)
+	var title: Label = Label.new()
+	title.text = "七日仙缘签到"
+	title.add_theme_color_override("font_color", InkTheme.GOLD_BRIGHT)
+	box.add_child(title)
+	var grid: GridContainer = GridContainer.new()
+	grid.columns = 4
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 8)
+	box.add_child(grid)
+	for reward: Dictionary in status.get("rewards", []):
+		var day: int = int(reward.get("day", 0))
+		var state: String = "已领取" if day <= int(status.get("claimed_days", 0)) else ("今日可领" if bool(status.get("can_claim", false)) and day == int(status.get("next_day", 0)) else "待解锁")
+		var card: PanelContainer = PanelContainer.new()
+		card.custom_minimum_size = Vector2(175, 110)
+		InkTheme.apply_ink_panel(card, 6.0)
+		grid.add_child(card)
+		var text: Label = Label.new()
+		text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		text.text = "第%d天 %s\n%s%s\n%s" % [day, str(reward.get("title", "")), ("灵石 %d，" % int(reward.get("stones", 0))) if int(reward.get("stones", 0)) > 0 else "", str(reward.get("desc", "")), state]
+		card.add_child(text)
+	var buttons: HBoxContainer = HBoxContainer.new()
+	box.add_child(buttons)
+	for double_reward: bool in [false, true]:
+		var button: Button = Button.new()
+		button.text = "观仙影 双倍领取" if double_reward else "领取今日仙缘"
+		button.disabled = not bool(status.get("can_claim", false))
+		InkTheme.apply_button_variant(button, "gold" if not button.disabled else "default")
+		buttons.add_child(button)
+		button.pressed.connect(func():
+			var claim: Callable = func():
+				var result: Dictionary = GameState.claim_seven_day_checkin(double_reward)
+				_show_toast(str(result.get("msg", "")))
+				_refresh_hud()
+				if is_instance_valid(panel):
+					panel.queue_free()
+			if double_reward:
+				AdMgr.show_rewarded("checkin_double", claim, func(err: String): _show_toast(err))
+			else:
+				claim.call()
+		)
+	var close: Button = Button.new()
+	close.text = "关闭"
+	close.pressed.connect(panel.queue_free)
+	buttons.add_child(close)

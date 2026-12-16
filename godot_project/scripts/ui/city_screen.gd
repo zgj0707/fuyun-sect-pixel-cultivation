@@ -198,12 +198,16 @@ func _get_city_facilities(sid: String) -> Array[Dictionary]:
 		return [
 			{"id": "market", "title": "霜华珍宝阁", "sub": "购置丹药与高阶法宝", "icon": "jade_sword", "pos": Vector2(180, 315)},
 			{"id": "sell_market", "title": "北境灵材行", "sub": "每日波动行情收购灵材", "icon": "herb", "pos": Vector2(465, 250)},
-			{"id": "bounty", "title": "斩妖悬赏阁", "sub": "接取并交付除魔悬赏", "icon": "talisman", "pos": Vector2(725, 360)}
+			{"id": "bounty", "title": "斩妖悬赏阁", "sub": "接取并交付除魔悬赏", "icon": "talisman", "pos": Vector2(725, 360)},
+			{"id": "trade_route", "title": "商路行", "sub": "今日商路行情", "icon": "stones", "pos": Vector2(175, 490)},
+			{"id": "tavern_hire", "title": "仙栈客卿", "sub": "客卿与军械整备", "icon": "disciple", "pos": Vector2(600, 490)}
 		]
 	return [
 		{"id": "market", "title": "珍宝阁", "sub": "购置丹药与本命法宝", "icon": "jade_sword", "pos": Vector2(175, 315)},
 		{"id": "sell_market", "title": "灵材行", "sub": "每日波动行情收购灵材", "icon": "herb", "pos": Vector2(465, 260)},
-		{"id": "bounty", "title": "除魔悬赏榜", "sub": "接取并交付除魔悬赏", "icon": "talisman", "pos": Vector2(725, 365)}
+		{"id": "bounty", "title": "除魔悬赏榜", "sub": "接取并交付除魔悬赏", "icon": "talisman", "pos": Vector2(725, 365)},
+			{"id": "trade_route", "title": "商路行", "sub": "今日商路行情", "icon": "stones", "pos": Vector2(175, 490)},
+			{"id": "tavern_hire", "title": "仙栈客卿", "sub": "客卿与军械整备", "icon": "disciple", "pos": Vector2(600, 490)}
 	]
 
 func _spawn_map_landmark(fac: Dictionary) -> void:
@@ -595,7 +599,7 @@ func _open_facility_modal(fac_id: String, fac_title: String) -> void:
 					rebuild_ref[0].call()
 				)
 				vv.add_child(vb)
-			"market":
+			"trade_route":
 				if GameState.has_method("get_trade_goods_for_location"):
 					var city_id: String = str(_settlement.get("id", ""))
 					var faction_label: String = "中立"
@@ -636,6 +640,7 @@ func _open_facility_modal(fac_id: String, fac_title: String) -> void:
 							for route in routes:
 								if route is Dictionary:
 									content.add_child(InkTheme.make_rich("购%s -> %s 预计每件赚 +%s 灵石" % [str(route.get("good_name", route.get("name", "商品"))), str(route.get("target_name", "邻城")), str(route.get("unit_profit", 0))], 12))
+			"market":
 				var grid := GridContainer.new()
 				grid.columns = 2
 				grid.add_theme_constant_override("h_separation", 10)
@@ -674,6 +679,27 @@ func _open_facility_modal(fac_id: String, fac_title: String) -> void:
 					)
 					ih.add_child(ib)
 
+			"tavern_hire":
+				content.add_child(InkTheme.make_rich("客卿与军械整备", 18))
+				for spec in [["蓝阶散修客卿 320 灵石", "blue"], ["紫阶散修客卿 580 灵石", "purple"], ["金阶散修客卿 920 灵石", "gold"]]:
+					var hire: Button = Button.new()
+					hire.text = str(spec[0])
+					hire.disabled = not GameState.has_method("hire_mercenary_guest")
+					content.add_child(hire)
+					hire.pressed.connect(func():
+						msg.text = str(GameState.call("hire_mercenary_guest", str(spec[1])))
+						rebuild_ref[0].call()
+					)
+				var armory: Button = Button.new()
+				armory.text = "升级宗门制式法器"
+				armory.disabled = not GameState.has_method("upgrade_sect_armory")
+				content.add_child(armory)
+				armory.pressed.connect(func():
+					msg.text = str(GameState.call("upgrade_sect_armory"))
+					rebuild_ref[0].call()
+				)
+				if not GameState.has_method("hire_mercenary_guest") or not GameState.has_method("upgrade_sect_armory"):
+					content.add_child(InkTheme.make_rich("相关功能暂未开放", 14))
 			"sell_market":
 				var hdr_c := PanelContainer.new()
 				InkTheme.apply_card_panel(hdr_c, InkTheme.GOLD, 10.0)
@@ -857,7 +883,7 @@ func _render_recruit_card_reveal(res: Dictionary, stage_box: VBoxContainer, msg:
 		InkTheme.apply_button_variant(ab, sp[2])
 		InkTheme.bind_button_juice(ab)
 		ab.pressed.connect(func():
-			var out_msg := GameState.assign_recruited_disciple(res, sp[0])
+			var out_msg = GameState.assign_recruited_disciple(res, sp[0])
 			msg.text = out_msg
 			AudioMgr.play_sfx("alchemy_done", -4.0, 0.03)
 			rebuild_cb.call()
@@ -871,3 +897,4 @@ func _render_recruit_card_reveal(res: Dictionary, stage_box: VBoxContainer, msg:
 		var tw := create_tween().set_parallel(true)
 		tw.tween_property(card, "scale", Vector2.ONE, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 		tw.tween_property(card, "modulate", Color.WHITE, 0.24)
+

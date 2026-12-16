@@ -593,6 +593,51 @@ func _init() -> void:
 	assert(str(bscreen.get("_battle_order")) == "focus_boss", "Battle order must switch to focus_boss")
 	main_scene.show_world_map()
 
+	# 18. v3.0.0 敌宗据点攻占、客卿雇佣、制式换装与七日签到
+	gs.new_game_defaults()
+	var sh_cap: Dictionary = gs.capture_stronghold("chiyang_outpost")
+	assert(bool(sh_cap.get("ok", false)), "Capture chiyang_outpost must succeed")
+	assert(str(gs.strongholds["chiyang_outpost"].get("owner", "")) == "player", "Stronghold owner must become player")
+	var inner_id: String = ""
+	for rd in gs.sect_roster:
+		if str(rd.get("rank", "")) in ["inner", "elder"]:
+			inner_id = str(rd.get("id", ""))
+			break
+	if inner_id != "":
+		assert(bool(gs.assign_stronghold_garrison("chiyang_outpost", inner_id).get("ok", false)), "Assign garrison must succeed")
+	gs.day_minutes = 1439
+	gs.advance_time(2.0)
+	assert(int(gs.strongholds["chiyang_outpost"].get("stored_stones", 0)) > 0, "Stronghold must accumulate daily tax")
+	var tax_res: Dictionary = gs.collect_stronghold_tax("chiyang_outpost")
+	assert(bool(tax_res.get("ok", false)) and int(tax_res.get("stones", 0)) > 0, "Collect stronghold tax must grant stones")
+
+	gs.spirit_stones = 5000
+	var roster_pre_hire: int = gs.sect_roster.size()
+	var hire_res: Dictionary = gs.hire_mercenary_guest("purple")
+	assert(bool(hire_res.get("ok", false)) and gs.sect_roster.size() == roster_pre_hire + 1, "Hire purple guest must add disciple")
+	assert(gs.spirit_stones == 5000 - 580, "Hire purple guest must cost 580 stones")
+	var pwr_pre_arm: int = gs.estimate_player_power()
+	var arm_res: Dictionary = gs.upgrade_sect_armory()
+	assert(bool(arm_res.get("ok", false)) and gs.sect_armory_level == 1, "Upgrade armory must raise level to 1")
+	assert(gs.estimate_player_power() > pwr_pre_arm, "Upgrade armory must increase player power")
+
+	assert(gs.can_claim_seven_day_checkin(), "Day 1 checkin must be claimable")
+	var c1: Dictionary = gs.claim_seven_day_checkin(false)
+	assert(bool(c1.get("ok", false)) and gs.checkin_days_claimed == 1, "Claim Day 1 checkin failed")
+	assert(not gs.can_claim_seven_day_checkin(), "Cannot claim twice in same game day")
+	gs.day_minutes = 1439
+	gs.advance_time(2.0)
+	assert(gs.can_claim_seven_day_checkin(), "Next day checkin must unlock")
+	var st_c2_pre: int = gs.spirit_stones
+	var c2: Dictionary = gs.claim_seven_day_checkin(true)
+	assert(bool(c2.get("ok", false)) and gs.checkin_days_claimed == 2 and gs.spirit_stones >= st_c2_pre + 700, "Double Day 2 checkin failed")
+
+	assert(gs.save_to_slot(1), "Save v3.0.0 state failed")
+	gs.new_game_defaults()
+	assert(gs.load_from_slot(1), "Load v3.0.0 state failed")
+	assert(str(gs.strongholds["chiyang_outpost"].get("owner", "")) == "player", "Loaded stronghold owner mismatch")
+	assert(gs.sect_armory_level == 1 and gs.checkin_days_claimed == 2, "Loaded armory/checkin state mismatch")
+
 	for _tmp in ["user://_smoke_save_1.json", "user://_smoke_save_2.json", "user://_smoke_settings.json"]:
 		if FileAccess.file_exists(_tmp):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(_tmp))
