@@ -1553,11 +1553,11 @@ func _show_summary_modal(won: bool, rewards: Dictionary) -> void:
 	var loot_names: Array[String] = []
 	for lid in rewards.loot:
 		if GameState.ITEM_DEFS.has(lid):
-			loot_names.append(GameState.ITEM_DEFS[lid].name)
+			loot_names.append("%s ×1" % GameState.ITEM_DEFS[lid].name)
 	ilbl.text = (
 		"修为灵气 +%d  |  弟子历练 +%d/人  |  声望 +%d  |  侧背击破 %d\n"
 		+ "战损统计：击溃敌修 %d  我方阵亡 %d  抢救重伤 %d 名\n"
-		+ "缴获法宝灵材：%s"
+		+ "缴获战利品：%s"
 	) % [rewards.qi, rewards.squad_xp, rewards.rep, _flank_kills, rewards.kills, rewards.dead, rewards.rescued,
 		("、".join(loot_names) if not loot_names.is_empty() else "无")]
 	info.add_child(ilbl)
@@ -1599,14 +1599,33 @@ func _show_summary_modal(won: bool, rewards: Dictionary) -> void:
 	var bot_row := HBoxContainer.new()
 	bot_row.alignment = BoxContainer.ALIGNMENT_END
 	v.add_child(bot_row)
+	if won and (int(rewards.get("stones", 0)) > 0 or int(rewards.get("qi", 0)) > 0):
+		var ad_btn: Button = Button.new()
+		ad_btn.text = "观仙影 战利品翻倍 (%d/%d)" % [GameState.get_ad_remaining("battle_double"), GameState.get_ad_limit("battle_double")]
+		ad_btn.disabled = GameState.get_ad_remaining("battle_double") <= 0
+		InkTheme.apply_button_variant(ad_btn, "gold")
+		bot_row.add_child(ad_btn)
+		ad_btn.pressed.connect(func():
+			ad_btn.disabled = true
+			AdMgr.show_rewarded("battle_double", func():
+				var msg: String = GameState.claim_ad_battle_double(int(rewards.get("stones", 0)), int(rewards.get("qi", 0)))
+				if is_instance_valid(ad_btn):
+					ad_btn.text = "已享战利品翻倍"
+				if is_instance_valid(ilbl):
+					ilbl.text += "\n" + msg
+			, func(err: String):
+				if is_instance_valid(ad_btn):
+					ad_btn.disabled = GameState.get_ad_remaining("battle_double") <= 0
+				if is_instance_valid(ilbl):
+					ilbl.text += "\n" + err
+			)
+		)
 	var done_btn := Button.new()
 	done_btn.text = "全收战利并返归九州"
 	done_btn.custom_minimum_size = Vector2(240, 44)
 	InkTheme.apply_button_variant(done_btn, "gold")
 	InkTheme.bind_button_juice(done_btn)
 	done_btn.pressed.connect(func():
-		for lid in rewards.loot:
-			GameState.add_item(lid, 1)
 		battle_finished.emit()
 	)
 	bot_row.add_child(done_btn)

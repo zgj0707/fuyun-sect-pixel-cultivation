@@ -373,6 +373,36 @@ func _open_facility_modal(fac_id: String, fac_title: String) -> void:
 					_play_dice_recruit_anim(res, stage_box, msg, rebuild_ref[0])
 				)
 
+				var ad_roll: Button = Button.new()
+				ad_roll.text = "观仙影 免费五骰寻仙 (%d/%d)" % [GameState.get_ad_remaining("free_five_dice"), GameState.get_ad_limit("free_five_dice")]
+				ad_roll.disabled = _recruit_rolling or not GameState.pending_recruit_res.is_empty() or GameState.get_ad_remaining("free_five_dice") <= 0
+				InkTheme.apply_button_variant(ad_roll, "gold")
+				content.add_child(ad_roll)
+				ad_roll.pressed.connect(func():
+					ad_roll.disabled = true
+					roll_b.disabled = true
+					_recruit_rolling = true
+					AdMgr.show_rewarded("free_five_dice", func():
+						GameState.spirit_stones += GameState.DICE_COST * 5
+						var res: Dictionary = GameState.roll_recruit_dice(5)
+						if not bool(res.get("ok", false)):
+							GameState.spirit_stones -= GameState.DICE_COST * 5
+							_recruit_rolling = false
+							if is_instance_valid(msg):
+								msg.text = str(res.get("msg", "掷骰失败"))
+							return
+						if is_instance_valid(stage_box) and is_instance_valid(msg):
+							_play_dice_recruit_anim(res, stage_box, msg, rebuild_ref[0])
+						else:
+							_recruit_rolling = false
+					, func(err: String):
+						_recruit_rolling = false
+						if is_instance_valid(msg) and is_instance_valid(content):
+							msg.text = err
+							rebuild_ref[0].call()
+					)
+				)
+
 				if not GameState.pending_recruit_res.is_empty():
 					_render_recruit_card_reveal(GameState.pending_recruit_res, stage_box, msg, rebuild_ref[0])
 				else:
@@ -526,6 +556,25 @@ func _open_facility_modal(fac_id: String, fac_title: String) -> void:
 						rebuild_ref[0].call()
 				)
 				sv.add_child(hb)
+				if w > 0:
+					var ad_heal: Button = Button.new()
+					ad_heal.text = "观仙影 免费治愈全宗伤员 (%d/%d)" % [GameState.get_ad_remaining("full_heal"), GameState.get_ad_limit("full_heal")]
+					ad_heal.disabled = GameState.get_ad_remaining("full_heal") <= 0
+					InkTheme.apply_button_variant(ad_heal, "gold")
+					sv.add_child(ad_heal)
+					ad_heal.pressed.connect(func():
+						ad_heal.disabled = true
+						AdMgr.show_rewarded("full_heal", func():
+							var result: String = GameState.claim_ad_full_heal()
+							if is_instance_valid(msg) and is_instance_valid(content):
+								msg.text = result
+								rebuild_ref[0].call()
+						, func(err: String):
+							if is_instance_valid(msg) and is_instance_valid(content):
+								msg.text = err
+								rebuild_ref[0].call()
+						)
+					)
 			"vein":
 				var claimed := bool(GameState.controlled_veins.get(_settlement.id, {}).get("claimed", false))
 				var card := PanelContainer.new()
@@ -584,6 +633,38 @@ func _open_facility_modal(fac_id: String, fac_title: String) -> void:
 							rebuild_ref[0].call()
 					)
 					ih.add_child(ib)
+				if GameState.has_method("get_trade_goods_for_location"):
+					var city_id: String = str(_settlement.get("id", ""))
+					content.add_child(InkTheme.make_rich("[b][color=#e4be73]今日商路行情[/color][/b]", 16))
+					var goods: Variant = GameState.call("get_trade_goods_for_location", city_id)
+					if goods is Array:
+						for entry in goods:
+							if not entry is Dictionary:
+								continue
+							var good: Dictionary = entry
+							var good_id: String = str(good.get("id", good.get("good_id", "")))
+							var box: VBoxContainer = VBoxContainer.new()
+							content.add_child(box)
+							var tag: String = "[color=#6eb5a0][特产低价][/color]" if bool(good.get("is_specialty", good.get("specialty", false))) else ("[color=#ff776b][紧缺高收][/color]" if bool(good.get("is_scarce", good.get("scarce", false))) else "")
+							box.add_child(InkTheme.make_rich("[b]%s[/b] %s\n买 %s  卖 %s  库存 %s  持有 %s" % [str(good.get("name", good_id)), tag, str(good.get("buy_price", 0)), str(good.get("sell_price", 0)), str(good.get("stock", 0)), str(good.get("owned", good.get("inventory", 0)))], 13))
+							var buttons: HBoxContainer = HBoxContainer.new()
+							box.add_child(buttons)
+							for spec in [["买1", "buy_trade_good", 1], ["买5", "buy_trade_good", 5], ["卖1", "sell_trade_good", 1], ["卖5", "sell_trade_good", 5]]:
+								var button: Button = Button.new()
+								button.text = str(spec[0])
+								button.disabled = not GameState.has_method(str(spec[1]))
+								buttons.add_child(button)
+								button.pressed.connect(func():
+									var result: Variant = GameState.call(str(spec[1]), city_id, good_id, int(spec[2]))
+									msg.text = str(result.get("message", "交易完成" if bool(result.get("ok", false)) else "交易失败")) if result is Dictionary else str(result)
+									rebuild_ref[0].call()
+								)
+					if GameState.has_method("get_best_trade_routes"):
+						var routes: Variant = GameState.call("get_best_trade_routes", city_id)
+						if routes is Array:
+							for route in routes:
+								if route is Dictionary:
+									content.add_child(InkTheme.make_rich("购%s -> %s 预计每件赚 +%s 灵石" % [str(route.get("good_name", route.get("name", "商品"))), str(route.get("destination_name", route.get("to_city_name", "邻城"))), str(route.get("profit", route.get("profit_per_item", 0)))], 12))
 			"sell_market":
 				var hdr_c := PanelContainer.new()
 				InkTheme.apply_card_panel(hdr_c, InkTheme.GOLD, 10.0)
@@ -635,11 +716,8 @@ func _open_facility_modal(fac_id: String, fac_title: String) -> void:
 						bb.text = "交付领赏"
 						InkTheme.apply_button_variant(bb, "gold")
 						bb.pressed.connect(func():
-							b.accepted = false
-							var mult := 1.2 if GameState.destiny.id == "qingyun" else 1.0
-							GameState.spirit_stones += int(float(b.reward) * mult)
-							GameState.reputation += int(float(b.rep) * mult)
-							msg.text = "悬赏交付！获赏金 %d 灵石！" % int(float(b.reward) * mult)
+							var result: Dictionary = GameState.claim_tracked_task_reward(str(b.id))
+							msg.text = str(result.get("msg", ""))
 							rebuild_ref[0].call()
 						)
 					elif b.accepted:

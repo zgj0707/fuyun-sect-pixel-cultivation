@@ -162,6 +162,10 @@ const SPELL_DEFS := [
 
 # 5 大本命法位 (weapon / array / robe / pet / talisman) + 丹药 + 灵材
 const ITEM_DEFS := {
+	"cloud_tea": {"id": "cloud_tea", "name": "云雾灵茶", "desc": "浮云山门的特产", "slot": "material", "cat": "trade", "price": 100},
+	"crimson_ore": {"id": "crimson_ore", "name": "赤阳玄铁", "desc": "落霞灵脉的特产", "slot": "material", "cat": "trade", "price": 120},
+	"jade_honey": {"id": "jade_honey", "name": "灵泉百花蜜", "desc": "青云坊市的特产", "slot": "material", "cat": "trade", "price": 90},
+	"frost_silk": {"id": "frost_silk", "name": "霜华冰蚕丝", "desc": "霜华仙城的特产", "slot": "material", "cat": "trade", "price": 140},
 	"iron_sword": {"id": "iron_sword", "name": "青锋法剑", "slot": "weapon", "cat": "artifact", "rarity": "法宝", "icon": "sword", "atk": 12, "def": 0, "hp": 0, "price": 180, "desc": "下品法器，剑身镌刻聚灵纹，掌门攻击 +12。"},
 	"jade_sword": {"id": "jade_sword", "name": "碧霄灵剑", "slot": "weapon", "cat": "artifact", "rarity": "灵宝", "icon": "jade_sword", "atk": 26, "def": 2, "hp": 25, "price": 460, "desc": "中品灵器，御剑如虹，掌门攻击 +26、气血 +25。"},
 	"iron_shield": {"id": "iron_shield", "name": "玄龟阵盾", "slot": "array", "cat": "artifact", "rarity": "法宝", "icon": "shield", "atk": 0, "def": 10, "hp": 65, "price": 200, "desc": "护阵盾宝，可抵御妖兽扑杀，防御 +10、气血 +65。"},
@@ -270,6 +274,8 @@ const DISCIPLE_TRAITS := [
 	{"id": "star_destiny", "name": "天枢星命", "desc": "全宗战后修为与历练 +12%", "key": "qi_pct", "val": 0.12},
 	{"id": "pure_heart", "name": "赤子道心", "desc": "全宗气血上限 +6%", "key": "hp_pct", "val": 0.06}
 ]
+
+const AD_LIMITS := {"battle_double": 5, "free_five_dice": 2, "tribulation_boost": 3, "tower_reroll": 5, "tower_revive": 2, "supply_gift": 3, "full_heal": 3, "beauty_dual_reset": 2}
 
 const DICE_COST := 60
 const DICE_MAX := 5
@@ -381,12 +387,26 @@ const TOWER_EVENTS := [
 	}
 ]
 
+const TRADE_LOCATIONS: Dictionary = {
+	"fuyun_gate": {"name": "浮云山门", "specialty": "cloud_tea", "scarce": "frost_silk"},
+	"qingyun_market": {"name": "青云坊市", "specialty": "jade_honey", "scarce": "cloud_tea"},
+	"luoxia_vein": {"name": "落霞灵脉", "specialty": "crimson_ore", "scarce": "jade_honey"},
+	"frost_city": {"name": "霜华仙城", "specialty": "frost_silk", "scarce": "crimson_ore"}
+}
+const TRADE_GOODS: Array = ["cloud_tea", "crimson_ore", "jade_honey", "frost_silk"]
+var trade_stocks: Dictionary = {}
+var trade_price_factors: Dictionary = {}
+var trade_count: int = 0
+var claimed_goal_ids: Array = []
+var promoted_inner_count: int = 0
 var dao_pages: int = 2
 var love_tokens: int = 2
 var sect_rank: int = 1
 var sect_prestige: int = 0
 var tower_best_floor: int = 0
 var lineage_disciples: Array[Dictionary] = []
+var ad_daily_counts: Dictionary = {}
+var ad_tribulation_boost: bool = false
 var beauties_state: Dictionary = {}
 var active_beauty_id: String = "su_qingli"
 var active_tower_run: Dictionary = {}
@@ -478,6 +498,12 @@ func _ready() -> void:
 	new_game_defaults()
 
 func new_game_defaults() -> void:
+	trade_count = 0
+	claimed_goal_ids = []
+	promoted_inner_count = 0
+	_refresh_trade()
+	ad_daily_counts = {}
+	ad_tribulation_boost = false
 	tutorial_done = false
 	spirit_stones = int(destiny.get("start_stones", 1500))
 	dao_heart = 76
@@ -697,11 +723,54 @@ func get_realm_info() -> Dictionary:
 func can_breakthrough() -> bool:
 	if realm_idx >= REALMS.size() - 1:
 		return false
-	var r := get_realm_info()
+	var r: Dictionary = get_realm_info()
 	return cultivation_qi >= int(r.req_qi)
 
 func is_major_breakthrough() -> bool:
 	return realm_idx in [2, 4, 6, 7]
+
+func get_ad_limit(pid: String) -> int:
+	return int(AD_LIMITS.get(pid, 0))
+
+func get_ad_remaining(pid: String) -> int:
+	return maxi(0, get_ad_limit(pid) - int(ad_daily_counts.get(pid, 0)))
+
+func can_watch_ad(pid: String) -> bool:
+	return get_ad_remaining(pid) > 0
+
+func record_ad_watch(pid: String) -> void:
+	ad_daily_counts[pid] = int(ad_daily_counts.get(pid, 0)) + 1
+	state_changed.emit()
+
+func claim_ad_supply_gift() -> String:
+	spirit_stones += 280
+	add_item("qi_pill", 1)
+	state_changed.emit()
+	return "仙缘赐礼：灵石 +280，聚气破境丹 ×1！"
+
+func claim_ad_full_heal() -> String:
+	var healed: int = heal_wounded(999)
+	dao_heart = mini(100, dao_heart + 10)
+	state_changed.emit()
+	return "仙缘疗伤：治愈重伤弟子 %d 人，道心 +10！" % healed
+
+func claim_ad_battle_double(stones: int, gain_qi: int) -> String:
+	spirit_stones += stones
+	cultivation_qi += gain_qi
+	for disciple: Dictionary in sect_roster:
+		if not bool(disciple.get("wounded", false)):
+			disciple["qi"] = int(disciple.get("qi", 0)) + 25
+			disciple["merit"] = int(disciple.get("merit", 0)) + 15
+	state_changed.emit()
+	return "仙缘战利：灵石 +%d，修为 +%d，未重伤弟子修为 +25、功勋 +15！" % [stones, gain_qi]
+
+func reset_beauty_dual_cooldown(bid: String) -> String:
+	if not beauties_state.has(bid):
+		return "未找到该红颜，无法重置双修次数。"
+	var beauty: Dictionary = beauties_state[bid]
+	beauty["dual_day"] = -1
+	state_changed.emit()
+	return "仙缘续情：双修次数已重置！"
 
 func get_tribulation_options(use_trib_pill: bool = false) -> Array[Dictionary]:
 	var base := 62
@@ -712,7 +781,9 @@ func get_tribulation_options(use_trib_pill: bool = false) -> Array[Dictionary]:
 		ref_sum += int(artifact_refine[k])
 	var ref_bonus := mini(12, ref_sum * 2)
 	var pill_bonus := 20 if use_trib_pill else 0
-	var core_rate := base + dh_bonus + array_bonus + ref_bonus + tribulation_pity + pill_bonus
+	var core_rate: int = base + dh_bonus + array_bonus + ref_bonus + tribulation_pity + pill_bonus
+	if ad_tribulation_boost:
+		core_rate += 20
 	var req_qi := int(get_realm_info().req_qi)
 	return [
 		{
@@ -741,7 +812,7 @@ func get_tribulation_rate(use_trib_pill: bool = false, tier_id: String = "human"
 func attempt_tribulation(tier_id: String = "human", use_trib_pill: bool = false) -> Dictionary:
 	if realm_idx >= REALMS.size() - 1:
 		return {"ok": false, "rate": 100, "roll": 0, "msg": "已证道化神，位列九州绝巅！"}
-	var r := get_realm_info()
+	var r: Dictionary = get_realm_info()
 	var req: int = int(r.req_qi)
 	if cultivation_qi < req:
 		return {"ok": false, "rate": 0, "roll": 0, "msg": "修为不足（需 %d，当前 %d）" % [req, cultivation_qi]}
@@ -763,7 +834,8 @@ func attempt_tribulation(tier_id: String = "human", use_trib_pill: bool = false)
 			use_trib_pill = false
 	spirit_stones -= need_stones
 	dao_pages -= need_pages
-	var rate := get_tribulation_rate(use_trib_pill, tier_id)
+	var rate: int = get_tribulation_rate(use_trib_pill, tier_id)
+	ad_tribulation_boost = false
 	var roll := randi_range(1, 100)
 	if roll <= rate:
 		cultivation_qi -= req
@@ -778,7 +850,7 @@ func attempt_tribulation(tier_id: String = "human", use_trib_pill: bool = false)
 			reputation += 4
 		tribulation_pity = 0
 		quests.breakthrough = true
-		var nr := get_realm_info()
+		var nr: Dictionary = get_realm_info()
 		var msg := "【%s】九霄雷散！成功证入【%s】，悟道点 +%d，道心 +14！" % [opt.name, nr.name, gain_pts]
 		chronicle.append("[渡劫] 以%s抗过天劫，证入【%s】！" % [opt.name, nr.name])
 		state_changed.emit()
@@ -793,9 +865,11 @@ func attempt_tribulation(tier_id: String = "human", use_trib_pill: bool = false)
 		return {"ok": false, "rate": rate, "roll": roll, "msg": msg}
 
 func attempt_breakthrough() -> String:
+	if is_major_breakthrough():
+		return "大境界瓶颈须通过渡劫突破，请选择渡劫流程。"
 	if realm_idx >= REALMS.size() - 1:
 		return "已证道化神，位列九州绝巅！"
-	var r := get_realm_info()
+	var r: Dictionary = get_realm_info()
 	var req: int = int(r.req_qi)
 	if cultivation_qi < req:
 		return "修为不足（需 %d，当前 %d）" % [req, cultivation_qi]
@@ -804,7 +878,7 @@ func attempt_breakthrough() -> String:
 	skill_points += 2
 	dao_heart = mini(100, dao_heart + 10)
 	quests.breakthrough = true
-	var nr := get_realm_info()
+	var nr: Dictionary = get_realm_info()
 	chronicle.append("[破境] 引天地灵气入体，成功突破至【%s】，获悟道点 +2！" % nr.name)
 	state_changed.emit()
 	return "轰然破境！成功踏入【%s】，悟道点 +2，道心 +10！" % nr.name
@@ -817,11 +891,11 @@ func get_dao_heart_buff() -> Dictionary:
 	return {"label": "心魔滋生", "color": Color("#f06e62"), "mana_mult": 0.8, "crit_bonus": 0.0, "stat_mult": 0.88}
 
 func get_leader_combat_stats() -> Dictionary:
-	var r := get_realm_info()
-	var dh := get_dao_heart_buff()
-	var lin := get_lineage_bonuses()
-	var bty := get_active_beauty_bonuses()
-	var res := get_build_resonances()
+	var r: Dictionary = get_realm_info()
+	var dh: Dictionary = get_dao_heart_buff()
+	var lin: Dictionary = get_lineage_bonuses()
+	var bty: Dictionary = get_active_beauty_bonuses()
+	var res: Dictionary = get_build_resonances()
 	var atk_f: float = 38.0 + float(destiny.get("atk_bonus", 0)) + float(r.atk) + float(spell_levels.get("sword_art", 0)) * 7.0
 	var def_v: int = 12 + int(r.def) + int(spirit_root.get("def_flat", 0)) + int(spell_levels.get("iron_armor", 0)) * 3 + int(lin.get("def_flat", 0))
 	var hp_f: float = 420.0 + float(r.hp) + float(spell_levels.get("body_forge", 0)) * 60.0
@@ -873,7 +947,7 @@ func upgrade_sect_hall(hall_id: String) -> String:
 	var cur_lv: int = int(sect_halls.get(hall_id, 1))
 	if cur_lv >= 3:
 		return "该堂口已扩建至最高三重！"
-	var cost := get_hall_upgrade_cost(hall_id)
+	var cost: Dictionary = get_hall_upgrade_cost(hall_id)
 	var sc := int(cost.stones)
 	var mid := str(cost.mat_id)
 	var mname: String = ITEM_DEFS[mid].name
@@ -894,7 +968,7 @@ func upgrade_sect_hall(hall_id: String) -> String:
 
 func get_alchemy_stone_cost(base_cost: int) -> int:
 	var lv: int = int(sect_halls.get("alchemy_pavilion", 1))
-	var lin := get_lineage_bonuses()
+	var lin: Dictionary = get_lineage_bonuses()
 	var mult := 1.0 - float(lv - 1) * 0.15 - float(lin.get("alchemy_disc", 0.0))
 	return maxi(10, int(round(float(base_cost) * mult)))
 
@@ -954,7 +1028,7 @@ func claim_vein(vein_id: String) -> String:
 	return "收取落霞灵脉产出：灵石 +%d，修为灵气 +%d！" % [gs, gq]
 
 func estimate_player_power() -> int:
-	var ls := get_leader_combat_stats()
+	var ls: Dictionary = get_leader_combat_stats()
 	var pwr: float = float(ls.hp) * 0.35 + float(ls.atk) * 6.0 + float(ls.def) * 4.0
 	if not sect_roster.is_empty():
 		for rd in sect_roster:
@@ -1152,7 +1226,7 @@ func equip_or_use(item_id: String) -> String:
 
 	if def.slot == "consumable":
 		if item_id == "heal_pill":
-			var cured := heal_wounded(3)
+			var cured: int = heal_wounded(3)
 			dao_heart = mini(100, dao_heart + 6)
 			state_changed.emit()
 			return "服下%s，治愈 %d 名伤员，道心 +6！" % [def.name, cured]
@@ -1168,7 +1242,7 @@ func equip_or_use(item_id: String) -> String:
 			add_item("trib_pill", 1)
 			return "【天劫护脉丹】请在功法破境台大境界渡劫时使用。"
 		elif item_id == "revive_pill":
-			var cured_all := heal_wounded(999)
+			var cured_all: int = heal_wounded(999)
 			dao_heart = mini(100, dao_heart + 15)
 			state_changed.emit()
 			return "服下九转还魂丹，治愈全宗 %d 名伤员，道心 +15！" % cured_all
@@ -1200,7 +1274,7 @@ func upgrade_spell_msg(spell_id: String) -> Dictionary:
 			var cur_pts: int = get_path_points(str(s.path))
 			if cur_pts < req_pts:
 				return {"ok": false, "msg": "需先在【%s】累计投入 %d 重功法（当前 %d 重）" % [s.path, req_pts, cur_pts]}
-			var cost := get_spell_upgrade_cost(spell_id)
+			var cost: Dictionary = get_spell_upgrade_cost(spell_id)
 			if skill_points < int(cost.pts):
 				return {"ok": false, "msg": "悟道点不足（需 %d 点）" % int(cost.pts)}
 			if spirit_stones < int(cost.stones):
@@ -1220,7 +1294,7 @@ func upgrade_spell_msg(spell_id: String) -> Dictionary:
 	return {"ok": false, "msg": "未知功法"}
 
 func upgrade_spell(spell_id: String) -> bool:
-	var res := upgrade_spell_msg(spell_id)
+	var res: Dictionary = upgrade_spell_msg(spell_id)
 	return bool(res.get("ok", false))
 
 func get_path_points(path_name: String) -> int:
@@ -1249,7 +1323,7 @@ func can_upgrade_spell(spell_id: String) -> bool:
 				return false
 			if get_path_points(str(s.path)) < int(s.get("req_path_pts", 0)):
 				return false
-			var c := get_spell_upgrade_cost(spell_id)
+			var c: Dictionary = get_spell_upgrade_cost(spell_id)
 			return skill_points >= int(c.pts) and spirit_stones >= int(c.stones) and cultivation_qi >= int(c.qi) and dao_pages >= int(c.pages)
 	return false
 
@@ -1268,10 +1342,10 @@ func reset_spells() -> String:
 	return "重修洗点完成！返还悟道点 +%d 点，可重新构筑流派！" % refunded
 
 func get_build_resonances() -> Dictionary:
-	var sw := get_path_points("剑道")
-	var bd := get_path_points("体道")
-	var tl := get_path_points("符道")
-	var ar := get_path_points("阵道")
+	var sw: int = get_path_points("剑道")
+	var bd: int = get_path_points("体道")
+	var tl: int = get_path_points("符道")
+	var ar: int = get_path_points("阵道")
 	var tags: Array[String] = []
 	var atk_pct := 0.0
 	var hp_pct := 0.0
@@ -1472,9 +1546,14 @@ func gain_battle_rewards(won: bool, enemy_group: Dictionary, ally_losses_by_uid:
 	if won:
 		quests.first_win = true
 		dao_heart = mini(100, dao_heart + 7)
+		# 每个掉落池条目独立以 70% 概率掉落一件。
 		for lid in enemy_group.get("loot_pool", []):
-			dropped_items.append(str(lid))
+			var item_id: String = str(lid)
+			if ITEM_DEFS.has(item_id) and randf() < 0.7:
+				add_item(item_id, 1)
+				dropped_items.append(item_id)
 		if get_time_period().night_bonus:
+			add_item("spirit_herb", 1)
 			dropped_items.append("spirit_herb")
 		if is_tower:
 			tower_best_floor = maxi(tower_best_floor, int(enemy_group.get("tower_floor", 0)))
@@ -1525,10 +1604,26 @@ func advance_time(minutes_delta: float) -> void:
 	while day_minutes >= 24 * 60:
 		day_minutes -= 24 * 60
 		day_count += 1
+		ad_daily_counts.clear()
+		for bounty in bounties:
+			if not bool(bounty.get("accepted", false)):
+				bounty["done"] = false
 		_tick_daily_disciple_cultivation()
 		# 聚灵大阵每日自动产出
 		var arr_lv: int = int(sect_halls.get("spirit_array", 1))
 		spirit_stones += arr_lv * 35
+		var upkeep: int = 0
+		for disciple in sect_roster:
+			var unit_id: String = str(disciple.get("unit_id", "outer_disciple"))
+			var unit: Dictionary = UNIT_DEFS.get(unit_id, {})
+			var tier: int = int(unit.get("tier", 1))
+			upkeep += 12 if tier >= 3 else (5 if tier >= 2 else 2)
+		if spirit_stones < upkeep:
+			spirit_stones = 0
+			dao_heart = maxi(0, dao_heart - 2)
+			chronicle.append("宗门灵石拮据，弟子道心略微动摇（道心 -2）")
+		else:
+			spirit_stones -= upkeep
 		cultivation_qi += arr_lv * 18
 		# 已护持灵脉每日自动聚灵产出
 		for vid in controlled_veins:
@@ -1541,6 +1636,7 @@ func advance_time(minutes_delta: float) -> void:
 			day_count = 1
 			month_count += 1
 		refresh_market_prices()
+		_refresh_trade()
 		var rem_respawns: Array[Dictionary] = []
 		var respawn_step: int = 2 if world_enemies.size() < 3 else 1
 		for rp in enemy_respawns:
@@ -1586,7 +1682,7 @@ func resolve_world_event(event_id: String, choice_idx: int) -> String:
 				msg = "拜祭前辈获赠遗宝：道心 +10，灵石 +90！"
 		"ev_spirit_spring":
 			if choice_idx == 0:
-				cultivation_qi += 70; var c := heal_wounded(999)
+				cultivation_qi += 70; var c: int = heal_wounded(999)
 				msg = "灵泉吐纳修为 +70，治愈重伤弟子 %d 名！" % c
 			else:
 				add_item("spirit_herb", 3); spirit_stones += 60
@@ -1635,13 +1731,15 @@ func save_to_slot(slot: int) -> bool:
 		"active_beauty_id": active_beauty_id, "active_tower_run": active_tower_run,
 		"seen_stories": seen_stories, "alchemy_count": alchemy_count,
 		"market_prices": market_prices, "enemy_respawns": enemy_respawns,
+		"trade_stocks": trade_stocks, "trade_price_factors": trade_price_factors, "trade_count": trade_count, "claimed_goal_ids": claimed_goal_ids, "promoted_inner_count": promoted_inner_count,
 		"day_minutes": day_minutes, "day_count": day_count, "month_count": month_count, "year_count": year_count,
 		"chronicle": chronicle, "spell_levels": spell_levels,
 		"equipped": equipped, "artifact_refine": artifact_refine,
 		"inventory": inventory, "squads": squads, "sect_roster": sect_roster, "next_roster_id": _next_roster_id,
 		"world_pos": [world_pos.x, world_pos.y], "world_wave": world_wave,
 		"tutorial_done": tutorial_done, "quests": quests, "bounties": bounties, "controlled_veins": controlled_veins,
-		"sect_halls": sect_halls, "tribulation_pity": tribulation_pity
+		"sect_halls": sect_halls, "tribulation_pity": tribulation_pity,
+		"ad_daily_counts": ad_daily_counts, "ad_tribulation_boost": ad_tribulation_boost
 	}
 	var f := FileAccess.open(SAVE_PATH_FMT % slot, FileAccess.WRITE)
 	if f == null:
@@ -1683,6 +1781,15 @@ func load_from_slot(slot: int) -> bool:
 		return false
 	var d: Dictionary = parsed
 	new_game_defaults()
+	trade_stocks = d.get("trade_stocks", trade_stocks)
+	trade_price_factors = d.get("trade_price_factors", trade_price_factors)
+	trade_count = int(d.get("trade_count", 0))
+	claimed_goal_ids = d.get("claimed_goal_ids", [])
+	promoted_inner_count = int(d.get("promoted_inner_count", 0))
+	var saved_ad_counts: Variant = d.get("ad_daily_counts", {})
+	if saved_ad_counts is Dictionary:
+		ad_daily_counts = saved_ad_counts
+	ad_tribulation_boost = bool(d.get("ad_tribulation_boost", false))
 	player_name = str(d.get("player_name", "清虚道长"))
 	player_title = str(d.get("player_title", "浮云宗 少宗主"))
 	player_gender = str(d.get("player_gender", "male"))
@@ -1729,7 +1836,7 @@ func load_from_slot(slot: int) -> bool:
 			for _k in range(int(sq.get("count", 0))):
 				sect_roster.append(_make_roster_disciple(str(sq.unit_id)))
 			for _w in range(int(sq.get("wounded", 0))):
-				var wd := _make_roster_disciple(str(sq.unit_id))
+				var wd: Dictionary = _make_roster_disciple(str(sq.unit_id))
 				wd["wounded"] = true
 				sect_roster.append(wd)
 		sync_squads_from_roster()
@@ -1818,7 +1925,7 @@ func apply_story_reward(reward: Dictionary) -> String:
 	if str(reward.get("beauty_id", "")) != "":
 		var bid := str(reward.beauty_id)
 		var aff := int(reward.get("affinity", 20))
-		var bst := get_beauty_state(bid)
+		var bst: Dictionary = get_beauty_state(bid)
 		beauties_state[bid] = {
 			"unlocked": bool(bst.get("unlocked", true)),
 			"affinity": int(bst.get("affinity", 0)) + aff,
@@ -1846,7 +1953,7 @@ func get_lineage_bonuses() -> Dictionary:
 	var def_flat := 0
 	var qi_pct := 0.0
 	var alchemy_disc := 0.0
-	var sr := get_sect_rank_def()
+	var sr: Dictionary = get_sect_rank_def()
 	atk_pct += float(sr.get("atk_pct", 0.0))
 	hp_pct += float(sr.get("hp_pct", 0.0))
 	for disc in lineage_disciples:
@@ -1890,7 +1997,7 @@ func roll_disciple_candidates() -> Array[Dictionary]:
 	return out
 
 func recruit_lineage_disciple(cand: Dictionary, master_id: String = "leader") -> String:
-	var sr := get_sect_rank_def()
+	var sr: Dictionary = get_sect_rank_def()
 	if lineage_disciples.size() >= int(sr.max_disciples):
 		return "当前宗门品阶最多容纳 %d 名亲传弟子，请先晋升宗门大殿！" % int(sr.max_disciples)
 	var cost: int = int(cand.get("cost", 120))
@@ -1947,7 +2054,7 @@ func impart_disciple(disciple_id: String) -> String:
 func can_upgrade_sect_rank() -> Dictionary:
 	if sect_rank >= 4:
 		return {"ok": false, "msg": "浮云宗已晋升为元婴圣地！", "next": {}}
-	var nxt := get_sect_rank_def(sect_rank + 1)
+	var nxt: Dictionary = get_sect_rank_def(sect_rank + 1)
 	var qual_cnt := 0
 	var req_r: int = int(nxt.req_realm_idx)
 	for d in lineage_disciples:
@@ -1957,7 +2064,7 @@ func can_upgrade_sect_rank() -> Dictionary:
 	return {"ok": ok, "next": nxt, "qual_cnt": qual_cnt}
 
 func upgrade_sect_rank() -> String:
-	var chk := can_upgrade_sect_rank()
+	var chk: Dictionary = can_upgrade_sect_rank()
 	var nxt: Dictionary = chk.get("next", {})
 	if nxt.is_empty():
 		return str(chk.msg)
@@ -1995,27 +2102,27 @@ func get_beauty_state(bid: String) -> Dictionary:
 func get_beauty_portrait_key(bid: String) -> String:
 	for b in BEAUTY_DEFS:
 		if b.id == bid:
-			var st := get_beauty_state(bid)
+			var st: Dictionary = get_beauty_state(bid)
 			if bool(st.get("bonded_story_done", false)) and bool(st.get("use_bonded_skin", true)):
 				return str(b.get("bonded_portrait", b.portrait))
 			return str(b.portrait)
 	return "portrait_su_qingli"
 
 func complete_beauty_meet(bid: String) -> void:
-	var st := get_beauty_state(bid)
+	var st: Dictionary = get_beauty_state(bid)
 	st["met"] = true
 	beauties_state[bid] = st
 	state_changed.emit()
 
 func complete_beauty_bond(bid: String) -> void:
-	var st := get_beauty_state(bid)
+	var st: Dictionary = get_beauty_state(bid)
 	st["bonded_story_done"] = true
 	st["use_bonded_skin"] = true
 	beauties_state[bid] = st
 	state_changed.emit()
 
 func toggle_beauty_skin(bid: String) -> String:
-	var st := get_beauty_state(bid)
+	var st: Dictionary = get_beauty_state(bid)
 	if not bool(st.get("bonded_story_done", false)):
 		return "完成道侣同心剧情后方可解锁盛装立绘"
 	st["use_bonded_skin"] = not bool(st.get("use_bonded_skin", true))
@@ -2031,7 +2138,7 @@ func can_unlock_beauty(bid: String) -> Dictionary:
 			break
 	if bdef.is_empty():
 		return {"ok": false, "msg": "未知红颜"}
-	var st := get_beauty_state(bid)
+	var st: Dictionary = get_beauty_state(bid)
 	if bool(st.get("unlocked", false)):
 		return {"ok": false, "msg": "已入宗门伴修"}
 	if not bool(st.get("met", false)):
@@ -2068,7 +2175,7 @@ func can_unlock_beauty(bid: String) -> Dictionary:
 	return {"ok": true, "msg": "条件已齐，可正式结缘"}
 
 func unlock_beauty(bid: String) -> String:
-	var chk := can_unlock_beauty(bid)
+	var chk: Dictionary = can_unlock_beauty(bid)
 	if not bool(chk.ok):
 		return str(chk.msg)
 	var bdef: Dictionary = {}
@@ -2081,7 +2188,7 @@ func unlock_beauty(bid: String) -> String:
 			spirit_stones -= int(bdef.get("unlock_cost", 0))
 		"token_realm":
 			love_tokens -= int(bdef.get("unlock_tokens", 3))
-	var st := get_beauty_state(bid)
+	var st: Dictionary = get_beauty_state(bid)
 	st["unlocked"] = true
 	st["affinity"] = maxi(25, int(st.get("affinity", 0)))
 	beauties_state[bid] = st
@@ -2091,7 +2198,7 @@ func unlock_beauty(bid: String) -> String:
 	return "红颜倾心！【%s】已正式入浮云宗红颜阁！" % bdef.name
 
 func set_active_beauty(bid: String) -> String:
-	var st := get_beauty_state(bid)
+	var st: Dictionary = get_beauty_state(bid)
 	if not bool(st.get("unlocked", false)):
 		return "尚未与该红颜结缘"
 	active_beauty_id = bid
@@ -2102,7 +2209,7 @@ func set_active_beauty(bid: String) -> String:
 	return "已切换主护道"
 
 func gift_beauty(bid: String, gift_type: String) -> String:
-	var st := get_beauty_state(bid)
+	var st: Dictionary = get_beauty_state(bid)
 	if not bool(st.get("unlocked", false)):
 		return "尚未结缘"
 	var add_aff := 0
@@ -2131,7 +2238,7 @@ func gift_beauty(bid: String, gift_type: String) -> String:
 	return msg
 
 func dual_cultivate_beauty(bid: String) -> String:
-	var st := get_beauty_state(bid)
+	var st: Dictionary = get_beauty_state(bid)
 	if not bool(st.get("unlocked", false)):
 		return "尚未结缘，无法共修"
 	var today_key := year_count * 400 + month_count * 35 + day_count
@@ -2158,8 +2265,8 @@ func get_active_beauty_def() -> Dictionary:
 	return BEAUTY_DEFS[0]
 
 func get_active_beauty_bonuses() -> Dictionary:
-	var bdef := get_active_beauty_def()
-	var st := get_beauty_state(str(bdef.id))
+	var bdef: Dictionary = get_active_beauty_def()
+	var st: Dictionary = get_beauty_state(str(bdef.id))
 	if not bool(st.get("unlocked", false)):
 		return {"atk_pct": 0.0, "hp_pct": 0.0, "crit_bonus": 0.0, "mana_pct": 0.0, "spell_pct": 0.0, "heal_bonus": 0.0}
 	var aff := int(st.get("affinity", 0))
@@ -2260,7 +2367,7 @@ func get_tower_diff_info() -> Dictionary:
 func build_tower_enemy_group(floor_num: int, node_dict: Dictionary) -> Dictionary:
 	var ntype := str(node_dict.get("type", "battle"))
 	var mod_id := str(node_dict.get("mod_id", "thunder_domain"))
-	var dinfo := get_tower_diff_info()
+	var dinfo: Dictionary = get_tower_diff_info()
 	var wscale: float = (0.82 + float(floor_num - 1) * 0.11 + pow(maxf(0.0, float(floor_num - 10)), 1.15) * 0.03 + (0.16 if ntype == "elite" else (0.24 if ntype == "boss" else 0.0))) * float(dinfo.enemy_mult)
 	var hp_debuff := 0.80 if bool(active_tower_run.get("debuff_next", false)) else 1.0
 	if not active_tower_run.is_empty():
@@ -2350,8 +2457,8 @@ func finish_tower_run(victory: bool) -> Dictionary:
 	var cleared: int = reached if victory else maxi(0, reached - 1)
 	if cleared > tower_best_floor:
 		tower_best_floor = cleared
-	var tb := get_tower_bonuses()
-	var dinfo := get_tower_diff_info()
+	var tb: Dictionary = get_tower_bonuses()
+	var dinfo: Dictionary = get_tower_diff_info()
 	var loot_mult := (1.0 + float(tb.get("tower_loot_pct", 0.0))) * float(dinfo.loot_mult)
 	var stones := int(round(float(active_tower_run.get("loot_stones", 0) + cleared * 70) * loot_mult))
 	var qi := int(round(float(int(active_tower_run.get("loot_qi", 0)) + cleared * 45) * float(dinfo.loot_mult)))
@@ -2398,7 +2505,7 @@ func tower_shop_buy(action_id: String) -> String:
 		if ls < 120:
 			return "塔内暂存灵石不足（需 120）"
 		active_tower_run["loot_stones"] = ls - 120
-		var ch := get_tower_blessing_choices(1, true)
+		var ch: Array[Dictionary] = get_tower_blessing_choices(1, true)
 		if ch.size() > 0:
 			apply_tower_blessing(str(ch[0].id))
 			return "购得天道赐福【%s】！" % ch[0].name
@@ -2414,7 +2521,7 @@ func tower_shop_buy(action_id: String) -> String:
 		if ls < 70:
 			return "塔内暂存灵石不足（需 70）"
 		active_tower_run["loot_stones"] = ls - 70
-		var c := heal_wounded(999)
+		var c: int = heal_wounded(999)
 		dao_heart = mini(100, dao_heart + 10)
 		state_changed.emit()
 		return "妖商灵泉洗伤！治愈 %d 名伤员，道心 +10！" % c
@@ -2454,7 +2561,7 @@ func sell_item_at_market(item_id: String, count: int = 1) -> String:
 		return "未知物品"
 	if not remove_item(item_id, count):
 		return "持有数量不足"
-	var gain := get_market_sell_price(item_id) * count
+	var gain: int = get_market_sell_price(item_id) * count
 	spirit_stones += gain
 	state_changed.emit()
 	return "按今日行情售出【%s】×%d，获灵石 +%d！" % [ITEM_DEFS[item_id].name, count, gain]
@@ -2483,7 +2590,7 @@ func roll_recruit_dice(dice_count: int) -> Dictionary:
 		var r := randi_range(1, 6)
 		rolls.append(r)
 		total += r
-	var tier := get_talent_tier_by_sum(total)
+	var tier: Dictionary = get_talent_tier_by_sum(total)
 	var surnames := ["沈", "林", "顾", "陆", "谢", "苏", "叶", "温", "楚", "萧", "墨", "白"]
 	var given := ["景行", "清晏", "星河", "知微", "长风", "惊鸿", "青崖", "忘尘", "灵均", "明霜", "玄策", "子瞻"]
 	var d_name: String = surnames[randi() % surnames.size()] + given[randi() % given.size()]
@@ -2552,7 +2659,7 @@ func assign_recruited_disciple(recruit_res: Dictionary, dest_unit_id: String) ->
 # ==================== 个体弟子突破、升降级与功勋晋升 ====================
 
 func breakthrough_roster_disciple(rid: String) -> String:
-	var d := get_roster_disciple(rid)
+	var d: Dictionary = get_roster_disciple(rid)
 	if d.is_empty():
 		return "未找到该弟子"
 	var cur_r := int(d.get("realm_idx", 0))
@@ -2574,7 +2681,7 @@ func breakthrough_roster_disciple(rid: String) -> String:
 	return "%s 成功突破至【%s】，寿限 +40 年！" % [str(d.name), nr_name]
 
 func promote_roster_to_inner(rid: String, target_uid: String) -> String:
-	var d := get_roster_disciple(rid)
+	var d: Dictionary = get_roster_disciple(rid)
 	if d.is_empty():
 		return "未找到该弟子"
 	if str(d.get("unit_id", "")) != "outer_disciple":
@@ -2588,6 +2695,7 @@ func promote_roster_to_inner(rid: String, target_uid: String) -> String:
 		return "功勋不足（升入内门需 %d 功勋）" % req_merit
 	d["merit"] = int(d.get("merit", 0)) - req_merit
 	d["unit_id"] = target_uid
+	promoted_inner_count += 1
 	sync_squads_from_roster()
 	var uname := str(UNIT_DEFS[target_uid].name)
 	chronicle.append("[宗门晋升] 外门弟子 %s 屡立战功，正式晋升为【%s】！" % [str(d.name), uname])
@@ -2595,7 +2703,7 @@ func promote_roster_to_inner(rid: String, target_uid: String) -> String:
 	return "%s 凭战功正式升为【%s】！" % [str(d.name), uname]
 
 func demote_roster_to_outer(rid: String) -> String:
-	var d := get_roster_disciple(rid)
+	var d: Dictionary = get_roster_disciple(rid)
 	if d.is_empty():
 		return "未找到该弟子"
 	if str(d.get("unit_id", "")) == "outer_disciple":
@@ -2620,10 +2728,10 @@ func get_next_elder_rank(cur_uid: String) -> Dictionary:
 	return {}
 
 func promote_roster_to_elder(rid: String) -> String:
-	var d := get_roster_disciple(rid)
+	var d: Dictionary = get_roster_disciple(rid)
 	if d.is_empty():
 		return "未找到该弟子"
-	var nxt := get_next_elder_rank(str(d.get("unit_id", "")))
+	var nxt: Dictionary = get_next_elder_rank(str(d.get("unit_id", "")))
 	if nxt.is_empty():
 		return "%s 已位列太上老祖尊位" % str(d.name)
 	var req_r := int(nxt.req_realm)
@@ -2923,14 +3031,124 @@ func complete_tutorial() -> String:
 func get_active_tracked_tasks() -> Array[Dictionary]:
 	var tasks: Array[Dictionary] = []
 	if can_breakthrough():
-		tasks.append({"id": "bt_ready", "title": "修为圆满 可突破境界", "progress": "%d/%d" % [cultivation_qi, int(get_realm_info().req_qi)], "done": false, "action_type": "modal", "action_arg": "spells"})
-	for milestone in [["first_win", "首战告捷"], ["craft_pill", "宗门炼丹"]]:
-		var done: bool = bool(quests.get(milestone[0], false))
-		tasks.append({"id": milestone[0], "title": milestone[1], "progress": "1/1" if done else "0/1", "done": done, "action_type": "hint", "action_arg": milestone[0]})
-	for b in bounties:
-		var accepted: bool = bool(b.get("accepted", false))
-		var done: bool = bool(b.get("done", false))
-		if not accepted:
+		tasks.append({"id": "bt_ready", "title": "境界突破", "progress_text": "修为已满", "progress": "修为已满", "reward_text": "", "done": false, "claimable": false, "claimed": false, "action_type": "hint", "action_arg": "bt_ready"})
+	var vein_done: bool = false
+	for vein in controlled_veins.values():
+		if bool(vein.get("claimed", false)):
+			vein_done = true
+	var inner_done: bool = promoted_inner_count >= 1
+	var goals: Array = [
+		["first_win", "初战扬名：击败1队野外敌军", bool(quests.get("first_win", false))],
+		["first_trade", "初涉跑商：完成1次特产买卖", trade_count > 0],
+		["first_vein", "占领灵脉：夺取任意灵脉", vein_done],
+		["first_inner", "提拔内门：晋升1名内门弟子", inner_done],
+		["first_tower", "无尽古塔：通关古塔第1层", tower_best_floor >= 1]
+	]
+	for goal in goals:
+		var id: String = str(goal[0])
+		var done: bool = bool(goal[2])
+		var claimed: bool = id in claimed_goal_ids
+		var progress: String = "1/1" if done else "0/1"
+		tasks.append({"id": id, "title": str(goal[1]), "progress_text": progress, "progress": progress, "reward_text": "灵石 ×100", "done": done, "claimable": done and not claimed, "claimed": claimed, "action_type": "claim" if done and not claimed else "hint", "action_arg": id})
+	for bounty in bounties:
+		if not bool(bounty.get("accepted", false)):
 			continue
-		tasks.append({"id": str(b.get("id", "")), "title": str(b.get("title", "悬赏")), "progress": "%d/%d" % [int(done), 1], "done": done, "claimed": false, "reward_stones": int(b.get("reward", 0)), "action_type": "claim" if done else "hint", "action_arg": str(b.get("id", ""))})
+		var done: bool = bool(bounty.get("done", false))
+		var id: String = str(bounty.get("id", ""))
+		var progress: String = "1/1" if done else "0/1"
+		tasks.append({"id": id, "title": str(bounty.get("title", "悬赏")), "progress_text": progress, "progress": progress, "reward_text": "灵石 ×%d" % int(bounty.get("reward", 0)), "done": done, "claimable": done, "claimed": false, "action_type": "claim" if done else "hint", "action_arg": id})
 	return tasks
+
+func claim_tracked_task_reward(task_id: String) -> Dictionary:
+	for task in get_active_tracked_tasks():
+		if str(task.id) != task_id or not bool(task.claimable):
+			continue
+		for bounty in bounties:
+			if str(bounty.get("id", "")) == task_id:
+				var mult: float = 1.2 if str(destiny.get("id", "")) == "qingyun" else 1.0
+				var reward: int = int(float(bounty.get("reward", 0)) * mult)
+				bounty["accepted"] = false
+				bounty["done"] = false
+				spirit_stones += reward
+				reputation += int(float(bounty.get("rep", 0)) * mult)
+				state_changed.emit()
+				return {"ok": true, "msg": "悬赏奖励已领取", "stones": reward}
+		claimed_goal_ids.append(task_id)
+		spirit_stones += 100
+		state_changed.emit()
+		return {"ok": true, "msg": "目标奖励已领取", "stones": 100}
+	return {"ok": false, "msg": "目标未完成或奖励已领取", "stones": 0}
+
+func _refresh_trade() -> void:
+	trade_stocks = {}
+	trade_price_factors = {}
+	for loc_id in TRADE_LOCATIONS:
+		var loc: Dictionary = TRADE_LOCATIONS[loc_id]
+		var stocks: Dictionary = {}
+		var factors: Dictionary = {}
+		for good_id in TRADE_GOODS:
+			stocks[good_id] = randi_range(15, 25) if good_id == loc.specialty else randi_range(2, 6)
+			factors[good_id] = randf_range(0.97, 1.03)
+		trade_stocks[loc_id] = stocks
+		trade_price_factors[loc_id] = factors
+
+func get_trade_goods_for_location(loc_id: String) -> Array:
+	var result: Array = []
+	if not TRADE_LOCATIONS.has(loc_id):
+		return result
+	var loc: Dictionary = TRADE_LOCATIONS[loc_id]
+	var stocks: Dictionary = trade_stocks.get(loc_id, {})
+	var factors: Dictionary = trade_price_factors.get(loc_id, {})
+	for good_id in TRADE_GOODS:
+		var item: Dictionary = ITEM_DEFS[good_id]
+		var specialty: bool = good_id == loc.specialty
+		var scarce: bool = good_id == loc.scarce
+		var factor: float = float(factors.get(good_id, 1.0))
+		var owned: int = 0
+		for entry in inventory:
+			if str(entry.get("item_id", "")) == good_id:
+				owned += int(entry.get("count", 0))
+		result.append({"id": good_id, "name": item.name, "desc": item.desc, "buy_price": int(round(float(item.price) * (0.68 if specialty else 1.2) * factor)), "sell_price": int(round(float(item.price) * (1.55 if scarce else 0.55 if specialty else 0.85) * factor)), "stock": int(stocks.get(good_id, 0)), "owned": owned, "is_specialty": specialty, "is_scarce": scarce})
+	return result
+
+func buy_trade_good(loc_id: String, good_id: String, count: int) -> Dictionary:
+	if count <= 0:
+		return {"ok": false, "msg": "数量必须大于零"}
+	for good in get_trade_goods_for_location(loc_id):
+		if good.id == good_id:
+			var cost: int = int(good.buy_price) * count
+			if int(good.stock) < count or spirit_stones < cost:
+				return {"ok": false, "msg": "库存或灵石不足"}
+			spirit_stones -= cost
+			trade_stocks[loc_id][good_id] = int(good.stock) - count
+			add_item(good_id, count)
+			trade_count += 1
+			return {"ok": true, "msg": "购买成功"}
+	return {"ok": false, "msg": "未知商品或地点"}
+
+func sell_trade_good(loc_id: String, good_id: String, count: int) -> Dictionary:
+	if count <= 0:
+		return {"ok": false, "msg": "数量必须大于零"}
+	for good in get_trade_goods_for_location(loc_id):
+		if good.id == good_id:
+			if not remove_item(good_id, count):
+				return {"ok": false, "msg": "持有数量不足"}
+			spirit_stones += int(good.sell_price) * count
+			trade_stocks[loc_id][good_id] = int(good.stock) + count
+			trade_count += 1
+			state_changed.emit()
+			return {"ok": true, "msg": "出售成功"}
+	return {"ok": false, "msg": "未知商品或地点"}
+
+func get_best_trade_routes(from_loc_id: String) -> Array:
+	var routes: Array = []
+	for good in get_trade_goods_for_location(from_loc_id):
+		for target_id in TRADE_LOCATIONS:
+			if target_id == from_loc_id:
+				continue
+			for target in get_trade_goods_for_location(target_id):
+				if target.id == good.id:
+					var loc: Dictionary = TRADE_LOCATIONS[target_id]
+					routes.append({"good_id": good.id, "good_name": good.name, "buy_price": good.buy_price, "target_id": target_id, "target_name": loc.name, "sell_price": target.sell_price, "unit_profit": int(target.sell_price) - int(good.buy_price)})
+	routes.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.unit_profit) > int(b.unit_profit))
+	return routes

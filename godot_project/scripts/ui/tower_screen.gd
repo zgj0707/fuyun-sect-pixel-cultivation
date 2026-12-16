@@ -278,7 +278,7 @@ func _advance_floor_after_non_battle() -> void:
 	GameState.active_tower_run["floor"] = f + 1
 	_refresh_view()
 
-func _open_blessing_modal(guaranteed_rare: bool) -> void:
+func _open_blessing_modal(guaranteed_rare: bool, rerolled: bool = false) -> void:
 	_modal_layer.mouse_filter = Control.MOUSE_FILTER_STOP
 	var dim := ColorRect.new()
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -308,7 +308,19 @@ func _open_blessing_modal(guaranteed_rare: bool) -> void:
 	row.add_theme_constant_override("separation", 16)
 	v.add_child(row)
 
-	var choices := GameState.get_tower_blessing_choices(3, guaranteed_rare)
+	var reroll_btn: Button = Button.new()
+	reroll_btn.text = "观仙影 重刷天道赐福 (%d/%d)" % [GameState.get_ad_remaining("tower_reroll"), GameState.get_ad_limit("tower_reroll")]
+	reroll_btn.disabled = rerolled or GameState.get_ad_remaining("tower_reroll") <= 0
+	InkTheme.apply_button_variant(reroll_btn, "gold")
+	v.add_child(reroll_btn)
+	reroll_btn.pressed.connect(func():
+		AdMgr.show_rewarded("tower_reroll", func():
+			dim.queue_free()
+			_open_blessing_modal(guaranteed_rare, true)
+		, func(msg: String): ttl.text = msg)
+	)
+
+	var choices: Array[Dictionary] = GameState.get_tower_blessing_choices(3, guaranteed_rare)
 	for b in choices:
 		var card := PanelContainer.new()
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -536,7 +548,6 @@ func _open_shop_modal() -> void:
 	v.add_child(leave_b)
 
 func _show_summary_modal(victory: bool) -> void:
-	var res := GameState.finish_tower_run(victory)
 	_modal_layer.mouse_filter = Control.MOUSE_FILTER_STOP
 	var dim := ColorRect.new()
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -565,13 +576,25 @@ func _show_summary_modal(victory: bool) -> void:
 	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.add_theme_font_size_override("font_size", 16)
-	body.text = (
-		"本趟已通过层数：第 %d 层（历史最高 %d 层）\n\n"
-		+ "带回宗门战利品：\n"
-		+ "灵石 +%d   修为 +%d\n"
-		+ "悟道残页 +%d   同心玉佩 +%d"
-	) % [int(res.floor), GameState.tower_best_floor, int(res.stones), int(res.qi), int(res.pages), int(res.tokens)]
+	body.text = "本趟征战至第 %d 层\n归返后结算本趟战利品。" % int(GameState.active_tower_run.get("floor", 1))
 	v.add_child(body)
+
+	if not victory and _returning_from_battle and not _battle_won and not bool(GameState.active_tower_run.get("ad_revived", false)) and GameState.get_ad_remaining("tower_revive") > 0:
+		var revive_btn: Button = Button.new()
+		revive_btn.text = "观仙影 满血续命再战本层 (%d/%d)" % [GameState.get_ad_remaining("tower_revive"), GameState.get_ad_limit("tower_revive")]
+		InkTheme.apply_button_variant(revive_btn, "gold")
+		v.add_child(revive_btn)
+		revive_btn.pressed.connect(func():
+			AdMgr.show_rewarded("tower_revive", func():
+				GameState.active_tower_run["ad_revived"] = true
+				GameState.heal_wounded(999)
+				GameState.dao_heart = mini(100, GameState.dao_heart + 25)
+				_returning_from_battle = false
+				dim.queue_free()
+				_modal_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				_refresh_view()
+			, func(msg: String): body.text = msg)
+		)
 
 	var ok_b := Button.new()
 	ok_b.text = "归返九州山门"
@@ -579,6 +602,7 @@ func _show_summary_modal(victory: bool) -> void:
 	InkTheme.apply_button_variant(ok_b, "gold")
 	InkTheme.bind_button_juice(ok_b)
 	ok_b.pressed.connect(func():
+		GameState.finish_tower_run(victory)
 		dim.queue_free()
 		_modal_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		back_to_world.emit()

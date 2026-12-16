@@ -26,6 +26,7 @@ var _pause_btn: Button
 var _s1_btn: Button
 var _s2_btn: Button
 var _camp_btn: Button
+var _ad_gift_btn: Button
 var _log_panel: PanelContainer
 var _log_lbl: Label
 var _modal_layer: Control
@@ -154,9 +155,35 @@ func _process(delta: float) -> void:
 				enter_city.emit(arrived_s)
 			GameState.advance_time(delta * 24.0 * GameState.world_speed)
 
+		var player_power: int = 1
+		if GameState.has_method("estimate_player_power"):
+			player_power = maxi(1, int(GameState.estimate_player_power()))
 		for e in GameState.world_enemies:
-			var ang := Time.get_ticks_msec() * 0.0007 + float(e.origin.x)
-			e.pos = e.origin + Vector2(cos(ang), sin(ang * 0.7)) * 28.0
+			var origin: Vector2 = e.get("origin", e.pos)
+			var enemy_power: int = int(e.get("power", 0))
+			if GameState.has_method("estimate_enemy_power"):
+				enemy_power = int(GameState.call("estimate_enemy_power", e))
+			var pos: Vector2 = e.pos
+			var away: Vector2 = pos - GameState.world_pos
+			var state: String = "patrol"
+			var target: Vector2 = origin
+			var speed: float = 24.0
+			if pos.distance_to(origin) > 260.0:
+				state = "return"
+				speed = 52.0
+			elif enemy_power > int(float(player_power) * 1.12) and away.length() < 210.0:
+				state = "chase"
+				target = GameState.world_pos
+				speed = 52.0
+			elif enemy_power < int(float(player_power) * 0.72) and away.length() < 175.0 and enemy_power > 0:
+				state = "flee"
+				target = pos + (away.normalized() if away.length() > 0.01 else Vector2.RIGHT) * 100.0
+				speed = 56.0
+			else:
+				var ang: float = Time.get_ticks_msec() * 0.0007 + float(origin.x)
+				target = origin + Vector2(cos(ang), sin(ang * 0.7)) * 60.0
+			e["ai_state"] = state
+			e.pos = pos.move_toward(target, speed * delta * GameState.world_speed)
 			if _encounter_cooldown <= 0.0 and GameState.world_pos.distance_to(e.pos) < 34.0:
 				_trigger_encounter(e)
 				break
@@ -264,7 +291,10 @@ func _draw() -> void:
 		draw_texture_rect(tex, Rect2(p.x - 18, p.y - 20, 36, 36), false)
 		draw_arc(p, 20, 0, TAU, 20, InkTheme.CINNABAR, 1.6)
 		var threat := GameState.get_threat_label(e)
-		_draw_nameplate(font, p + Vector2(0, -26), "%s %s" % [e.name, threat.text], threat.color, InkTheme.CINNABAR, 13)
+		var state: String = str(e.get("ai_state", "patrol"))
+		var state_text: String = " [追击]" if state == "chase" else (" [溃逃]" if state == "flee" else (" [撤回]" if state == "return" else ""))
+		var state_color: Color = Color("#ff776b") if state == "chase" else (Color("#aaa9a5") if state == "flee" else threat.color)
+		_draw_nameplate(font, p + Vector2(0, -26), "%s %s%s" % [e.name, threat.text, state_text], state_color, InkTheme.CINNABAR, 13)
 
 	# 主角金色旋转莲台双环 + 精简铭牌
 	var ptex := PixelArtGen.get_cultivator_texture("leader")
@@ -349,6 +379,23 @@ func _build_hud() -> void:
 	tutorial_btn.pressed.connect(_show_tutorial_step.bind(0))
 	tutorial_btn.position = Vector2(1040, 58)
 	add_child(tutorial_btn)
+	_ad_gift_btn = Button.new()
+	_ad_gift_btn.position = Vector2(1040, 96)
+	InkTheme.apply_button_variant(_ad_gift_btn, "gold")
+	add_child(_ad_gift_btn)
+	_ad_gift_btn.pressed.connect(func():
+		_ad_gift_btn.disabled = true
+		AdMgr.show_rewarded("supply_gift", func():
+			var m: String = GameState.claim_ad_supply_gift()
+			if is_instance_valid(_log_lbl):
+				_log_lbl.text = m
+				_refresh_hud()
+		, func(err: String):
+			if is_instance_valid(_log_lbl):
+				_log_lbl.text = err
+				_refresh_hud()
+		)
+	)
 	_build_task_panel()
 
 	# 悬浮精简指引条
@@ -465,6 +512,8 @@ func _make_hud_chip(parent: HBoxContainer, icon_key: String, col: Color) -> Labe
 	return lb
 
 func _refresh_hud() -> void:
+	_ad_gift_btn.text = "仙缘赐礼(%d/%d)" % [GameState.get_ad_remaining("supply_gift"), GameState.get_ad_limit("supply_gift")]
+	_ad_gift_btn.disabled = GameState.get_ad_remaining("supply_gift") <= 0
 	if GameState.camping_minutes > 0.0:
 		_camp_btn.text = "打坐中 %dh" % ceili(GameState.camping_minutes / 60.0)
 		InkTheme.apply_button_variant(_camp_btn, "gold")
@@ -1243,16 +1292,34 @@ func _refresh_tasks() -> void:
 		var row: HBoxContainer = HBoxContainer.new()
 		_task_content.add_child(row)
 		var label: Label = Label.new()
-		label.text = "%s  %s" % [str(task.get("title", "")), str(task.get("progress", ""))]
+		label.text = "%s  %s" % [str(task.get("title", "")), str(task.get("progress_text", task.get("progress", "")))]
 		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		row.add_child(label)
 		var action: String = str(task.get("action_type", ""))
-		if action == "modal" or action == "claim" or not bool(task.get("done", false)):
+		if bool(task.get("claimable", false)):
+			var claim_button: Button = Button.new()
+			claim_button.text = "领奖"
+			InkTheme.apply_button_variant(claim_button, "gold")
+			row.add_child(claim_button)
+			claim_button.pressed.connect(_claim_task.bind(str(task.get("id", "")), str(task.get("reward_text", ""))))
+		elif action == "modal" or action == "claim" or not bool(task.get("done", false)):
 			var button: Button = Button.new()
 			button.text = "破境" if action == "modal" else ("领奖" if action == "claim" else "指引")
 			row.add_child(button)
 			button.pressed.connect(_task_action.bind(action, str(task.get("action_arg", ""))))
+
+func _claim_task(task_id: String, reward_text: String) -> void:
+	if not GameState.has_method("claim_tracked_task_reward"):
+		_show_notice("暂时无法领取奖励。")
+		return
+	var result: Variant = GameState.call("claim_tracked_task_reward", task_id)
+	if result is Dictionary and bool(result.get("ok", false)):
+		_show_notice(str(result.get("message", reward_text if not reward_text.is_empty() else "奖励已领取")))
+		_refresh_hud()
+		_refresh_tasks()
+	else:
+		_show_notice(str(result.get("message", "领取失败")) if result is Dictionary else "领取失败")
 
 func _task_action(action: String, arg: String) -> void:
 	if action == "modal":

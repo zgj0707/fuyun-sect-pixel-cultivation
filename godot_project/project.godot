@@ -20,6 +20,7 @@ AudioMgr="*res://scripts/autoload/audio_mgr.gd"
 InkTheme="*res://scripts/autoload/ink_theme.gd"
 PixelArtGen="*res://scripts/autoload/pixel_art_gen.gd"
 GameState="*res://scripts/autoload/game_state.gd"
+AdMgr="*res://scripts/autoload/ad_mgr.gd"
 
 [display]
 

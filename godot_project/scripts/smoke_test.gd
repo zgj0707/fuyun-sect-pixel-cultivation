@@ -457,6 +457,84 @@ func _init() -> void:
 	var eg15: Dictionary = gs.build_tower_enemy_group(15, {"type": "boss", "mod_id": "thunder_domain"})
 	assert(float(eg15.get("wave_scale", 0.0)) > float(eg5.get("wave_scale", 0.0)) and float(eg5.get("wave_scale", 0.0)) > float(eg1.get("wave_scale", 0.0)), "Endless tower difficulty must scale smoothly upwards")
 
+	# 15. v2.5.0 TapTap H5 激励视频广告位与 6 大痛点发奖 + 每日限额重置
+	gs.new_game_defaults()
+	var ad_mgr: Node = root.get_node("AdMgr")
+	assert(ad_mgr.REWARDED_SPACE_ID == "1065044", "TapTap ad space ID must match 1065044")
+	var stones_pre_ad: int = gs.spirit_stones
+	var ad_ok: Array[bool] = [false]
+	ad_mgr.show_rewarded("supply_gift", func():
+		gs.claim_ad_supply_gift()
+		ad_ok[0] = true
+	)
+	assert(ad_ok[0] and gs.spirit_stones == stones_pre_ad + 280, "supply_gift reward failed")
+	assert(gs.get_ad_remaining("supply_gift") == gs.get_ad_limit("supply_gift") - 1, "ad daily remaining count mismatch")
+
+	# 伤员治愈与战利品翻倍
+	gs.sect_roster[0]["wounded"] = true
+	gs.sync_squads_from_roster()
+	gs.claim_ad_full_heal()
+	assert(gs.get_total_wounded() == 0, "full_heal ad should heal all wounded")
+	var st_dbl: int = gs.spirit_stones
+	gs.claim_ad_battle_double(100, 50)
+	assert(gs.spirit_stones == st_dbl + 100, "battle_double should grant extra stones")
+
+	# 渡劫护脉 +20% 与红颜双修重置
+	var base_rate: int = gs.get_tribulation_rate(false, "human")
+	gs.ad_tribulation_boost = true
+	var boost_rate: int = gs.get_tribulation_rate(false, "human")
+	assert(boost_rate >= mini(98, base_rate + 20), "ad_tribulation_boost should raise tribulation rate")
+	gs.beauties_state["su_qingli"] = {"met": true, "unlocked": true, "affinity": 60, "dual_day": gs.day_count}
+	gs.reset_beauty_dual_cooldown("su_qingli")
+	assert(int(gs.beauties_state["su_qingli"].get("dual_day", 0)) == -1, "beauty_dual_reset failed")
+
+	# 每日限额拦截与跨日清空
+	while gs.can_watch_ad("supply_gift"):
+		gs.record_ad_watch("supply_gift")
+	var blocked_msg: Array[String] = [""]
+	ad_mgr._last_show_ms = -9999
+	ad_mgr.show_rewarded("supply_gift", func(): pass, func(m: String): blocked_msg[0] = m)
+	assert(blocked_msg[0] != "", "Daily ad limit must trigger fail callback")
+	gs.day_minutes = 23 * 60 + 55
+	gs.advance_time(10.0)
+	assert(gs.can_watch_ad("supply_gift"), "Daily ad counts must reset on day rollover")
+
+	# 16. v2.6.0 骑砍经济循环、战利品真入账、跨城跑商与目标一键领奖
+	gs.new_game_defaults()
+	var before_inventory: Array = gs.inventory.duplicate(true)
+	var reward_v26: Dictionary = gs.gain_battle_rewards(true, {"name": "测试", "loot_pool": ["wolf_fang", "wolf_fang", "wolf_fang"]}, {}, 1)
+	for loot_id in reward_v26.get("loot", []):
+		var old_count: int = 0
+		var new_count: int = 0
+		for item in before_inventory:
+			if str(item.get("item_id", "")) == str(loot_id): old_count += int(item.get("count", 0))
+		for item in gs.inventory:
+			if str(item.get("item_id", "")) == str(loot_id): new_count += int(item.get("count", 0))
+		assert(new_count - old_count == reward_v26.loot.count(loot_id), "Battle loot must enter inventory")
+	assert(gs.TRADE_LOCATIONS.size() == 4, "Four trade locations required")
+	var routes_v26: Array = gs.get_best_trade_routes("fuyun_gate")
+	var route_v26: Dictionary = routes_v26[0]
+	assert(int(route_v26.unit_profit) > 0, "Trade route must be profitable")
+	gs.spirit_stones = 10000
+	var trade_before: int = gs.spirit_stones
+	assert(bool(gs.buy_trade_good("fuyun_gate", str(route_v26.good_id), 1).get("ok", false)))
+	assert(bool(gs.sell_trade_good(str(route_v26.target_id), str(route_v26.good_id), 1).get("ok", false)))
+	assert(gs.spirit_stones > trade_before, "Trade must earn stones")
+	gs.spirit_stones = 10000
+	gs.day_minutes = 1439
+	gs.advance_time(2.0)
+	assert(gs.spirit_stones < 10000, "Daily upkeep must be charged")
+	gs.spirit_stones = 0
+	gs.day_minutes = 1439
+	gs.advance_time(2.0)
+	assert(gs.spirit_stones >= 0, "Upkeep cannot make stones negative")
+	assert(bool(gs.claim_tracked_task_reward("first_win").get("ok", false)))
+	assert(not bool(gs.claim_tracked_task_reward("first_win").get("ok", false)))
+	gs.realm_idx = 2
+	gs.cultivation_qi = 999999
+	gs.attempt_breakthrough()
+	assert(gs.realm_idx == 2, "Major breakthrough requires tribulation")
+
 	for _tmp in ["user://_smoke_save_1.json", "user://_smoke_save_2.json", "user://_smoke_settings.json"]:
 		if FileAccess.file_exists(_tmp):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(_tmp))

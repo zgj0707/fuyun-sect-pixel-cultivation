@@ -693,6 +693,21 @@ func _open_tribulation_modal() -> void:
 	InkTheme.bind_button_juice(pill_btn)
 	pill_btn.pressed.connect(func(): use_pill[0] = not bool(use_pill[0]); refresh_trib.call())
 	v.add_child(pill_btn)
+	var ad_btn: Button = Button.new()
+	ad_btn.text = "天道护脉+20%已生效" if GameState.ad_tribulation_boost else "观仙影 天道护脉+20%% (%d/%d)" % [GameState.get_ad_remaining("tribulation_boost"), GameState.get_ad_limit("tribulation_boost")]
+	ad_btn.disabled = GameState.ad_tribulation_boost
+	InkTheme.apply_button_variant(ad_btn, "gold")
+	ad_btn.pressed.connect(func():
+		AdMgr.show_rewarded("tribulation_boost", func():
+			GameState.ad_tribulation_boost = true
+			ad_btn.text = "天道护脉+20%已生效"
+			ad_btn.disabled = true
+			refresh_trib.call()
+			_feedback_lbl.text = "已获天道护脉：本次渡劫成功率额外 +20%"
+			detail_lbl.text += "\n已获天道护脉：本次渡劫成功率额外 +20%"
+		, func(msg: String): detail_lbl.text = msg)
+	)
+	v.add_child(ad_btn)
 	refresh_trib.call()
 
 	var bot := HBoxContainer.new()
@@ -1762,6 +1777,18 @@ func _render_beauty() -> void:
 			_render()
 		)
 		row1.add_child(dual_btn)
+		if int(sbst.get("dual_day", -1)) == GameState.day_count:
+			var bid: String = str(sel_b.id)
+			var reset_btn: Button = Button.new()
+			reset_btn.text = "观仙影 再续双修机缘 (%d/%d)" % [GameState.get_ad_remaining("beauty_dual_reset"), GameState.get_ad_limit("beauty_dual_reset")]
+			InkTheme.apply_button_variant(reset_btn, "gold")
+			reset_btn.pressed.connect(func():
+				AdMgr.show_rewarded("beauty_dual_reset", func():
+					_feedback_lbl.text = GameState.reset_beauty_dual_cooldown(bid)
+					_render()
+				, func(msg: String): _feedback_lbl.text = msg)
+			)
+			rv.add_child(reset_btn)
 
 		var row2 := HBoxContainer.new()
 		row2.add_theme_constant_override("separation", 8)
