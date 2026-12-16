@@ -26,7 +26,7 @@ func _ready() -> void:
 	if _settlement.is_empty() and GameState.settlements.size() > 0:
 		_settlement = GameState.settlements[0]
 
-	var sid := str(_settlement.get("id", "fuyun"))
+	var sid = str(_settlement.get("id", "fuyun"))
 	var ckey := "city_" + sid.replace("_market", "").replace("_vein", "")
 	var bg := TextureRect.new()
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -415,7 +415,7 @@ func _open_facility_modal(fac_id: String, fac_title: String) -> void:
 					stage_box.add_child(hint_c)
 					hint_c.add_child(InkTheme.make_rich("[center][color=#c2b59d]选择问仙骰数量后点击「投掷问仙骰」，盘中玉骰将真物理抛掷翻滚[/color][/center]", 13))
 			"alchemy":
-				var al_lv := int(GameState.sect_halls.get("alchemy_pavilion", 1))
+				var al_lv = int(GameState.sect_halls.get("alchemy_pavilion", 1))
 				var sum_card := PanelContainer.new()
 				InkTheme.apply_card_panel(sum_card, InkTheme.GOLD, 10.0)
 				content.add_child(sum_card)
@@ -428,11 +428,11 @@ func _open_facility_modal(fac_id: String, fac_title: String) -> void:
 				for rec in GameState.ALCHEMY_RECIPES:
 					var m_cnt := _count_item(str(rec.mat_id))
 					var mat_name: String = GameState.ITEM_DEFS[rec.mat_id].name
-					var req_lv := int(rec.get("req_lv", 1))
-					var need_mat := int(rec.mat_cnt)
-					var cost_st := GameState.get_alchemy_stone_cost(int(rec.get("stone_cost", 40)))
-					var unlocked := al_lv >= req_lv
-					var can_craft := unlocked and m_cnt >= need_mat and GameState.spirit_stones >= cost_st
+					var req_lv: int = int(rec.get("req_lv", 1))
+					var need_mat: int = int(rec.mat_cnt)
+					var cost_st: int = int(GameState.get_alchemy_stone_cost(int(rec.get("stone_cost", 40))))
+					var unlocked: bool = al_lv >= req_lv
+					var can_craft: bool = unlocked and m_cnt >= need_mat and GameState.spirit_stones >= cost_st
 
 					var card := PanelContainer.new()
 					InkTheme.apply_card_panel(card, InkTheme.JADE_LIGHT if can_craft else InkTheme.INK_BORDER, 10.0)
@@ -471,11 +471,11 @@ func _open_facility_modal(fac_id: String, fac_title: String) -> void:
 			"halls":
 				for hdef in GameState.SECT_HALL_DEFS:
 					var hid := str(hdef.id)
-					var lv := int(GameState.sect_halls.get(hid, 1))
+					var lv = int(GameState.sect_halls.get(hid, 1))
 					var hcost := GameState.get_hall_upgrade_cost(hid)
-					var is_max := bool(hcost.get("maxed", false))
-					var req_st := int(hcost.get("stones", 0))
-					var mat_id := str(hcost.get("mat_id", "spirit_herb"))
+					var is_max = bool(hcost.get("maxed", false))
+					var req_st = int(hcost.get("stones", 0))
+					var mat_id = str(hcost.get("mat_id", "spirit_herb"))
 					var mat_name: String = GameState.ITEM_DEFS.get(mat_id, {}).get("name", "灵材")
 					var have_mat := _count_item(mat_id)
 					var can_up := not is_max and GameState.spirit_stones >= req_st and have_mat >= 1
@@ -576,7 +576,7 @@ func _open_facility_modal(fac_id: String, fac_title: String) -> void:
 						)
 					)
 			"vein":
-				var claimed := bool(GameState.controlled_veins.get(_settlement.id, {}).get("claimed", false))
+				var claimed = bool(GameState.controlled_veins.get(_settlement.id, {}).get("claimed", false))
 				var card := PanelContainer.new()
 				InkTheme.apply_card_panel(card, InkTheme.JADE_LIGHT if claimed else InkTheme.GOLD, 14.0)
 				content.add_child(card)
@@ -596,46 +596,17 @@ func _open_facility_modal(fac_id: String, fac_title: String) -> void:
 				)
 				vv.add_child(vb)
 			"market":
-				var grid := GridContainer.new()
-				grid.columns = 2
-				grid.add_theme_constant_override("h_separation", 10)
-				grid.add_theme_constant_override("v_separation", 10)
-				content.add_child(grid)
-				for item_id in ["heal_pill", "calm_pill", "qi_pill", "jade_sword", "array_plate", "wind_robe", "spirit_pet", "fire_talisman"]:
-					var item: Dictionary = GameState.ITEM_DEFS[item_id]
-					var afford := GameState.spirit_stones >= int(item.price)
-					var card := PanelContainer.new()
-					card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-					InkTheme.apply_card_panel(card, InkTheme.GOLD if afford else InkTheme.INK_BORDER, 8.0)
-					grid.add_child(card)
-					var ih := HBoxContainer.new()
-					ih.add_theme_constant_override("separation", 8)
-					card.add_child(ih)
-					var ico := TextureRect.new()
-					ico.custom_minimum_size = Vector2(32, 32)
-					ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-					ico.texture = PixelArtGen.get_icon_texture(item.icon)
-					ih.add_child(ico)
-					var pcol := "#f2c96b" if afford else "#ff665c"
-					var ibb := "[b][color=#e4be73]%s[/color][/b]\n[color=#c2b59d]%s[/color]  [color=%s]%d 灵石[/color]" % [item.name, str(item.get("desc", "宗门珍品")), pcol, int(item.price)]
-					ih.add_child(InkTheme.make_rich(ibb, 12))
-					var ib := Button.new()
-					ib.text = "购入"
-					ib.custom_minimum_size = Vector2(76, 38)
-					ib.disabled = not afford
-					InkTheme.apply_button_variant(ib, "gold" if afford else "default")
-					InkTheme.bind_button_juice(ib)
-					ib.pressed.connect(func():
-						if GameState.spirit_stones >= item.price:
-							GameState.spirit_stones -= item.price
-							GameState.add_item(item_id, 1)
-							msg.text = "已购入【%s】放入乾坤袋！" % item.name
-							rebuild_ref[0].call()
-					)
-					ih.add_child(ib)
 				if GameState.has_method("get_trade_goods_for_location"):
 					var city_id: String = str(_settlement.get("id", ""))
-					content.add_child(InkTheme.make_rich("[b][color=#e4be73]今日商路行情[/color][/b]", 16))
+					var faction_label: String = "中立"
+					for fid in GameState.FACTIONS:
+						var faction: Dictionary = GameState.FACTIONS[fid]
+						if str(faction.get("loc_id", "")) == city_id:
+							faction_label = "%s %s" % [str(faction.get("name", fid)), GameState.get_faction_tier_text(str(fid))]
+							break
+					var buy_mult: float = GameState.get_trade_price_multiplier_by_faction(city_id, true)
+					var sell_mult: float = GameState.get_trade_price_multiplier_by_faction(city_id, false)
+					content.add_child(InkTheme.make_rich("[b][color=#e4be73]今日商路行情[/color][/b]  %s  买价 x%.2f  卖价 x%.2f" % [faction_label, buy_mult, sell_mult], 16))
 					var goods: Variant = GameState.call("get_trade_goods_for_location", city_id)
 					if goods is Array:
 						for entry in goods:
@@ -664,7 +635,45 @@ func _open_facility_modal(fac_id: String, fac_title: String) -> void:
 						if routes is Array:
 							for route in routes:
 								if route is Dictionary:
-									content.add_child(InkTheme.make_rich("购%s -> %s 预计每件赚 +%s 灵石" % [str(route.get("good_name", route.get("name", "商品"))), str(route.get("destination_name", route.get("to_city_name", "邻城"))), str(route.get("profit", route.get("profit_per_item", 0)))], 12))
+									content.add_child(InkTheme.make_rich("购%s -> %s 预计每件赚 +%s 灵石" % [str(route.get("good_name", route.get("name", "商品"))), str(route.get("target_name", "邻城")), str(route.get("unit_profit", 0))], 12))
+				var grid := GridContainer.new()
+				grid.columns = 2
+				grid.add_theme_constant_override("h_separation", 10)
+				grid.add_theme_constant_override("v_separation", 10)
+				content.add_child(grid)
+				for item_id in ["heal_pill", "calm_pill", "qi_pill", "jade_sword", "array_plate", "wind_robe", "spirit_pet", "fire_talisman"]:
+					var item: Dictionary = GameState.ITEM_DEFS[item_id]
+					var afford := GameState.spirit_stones >= int(item.price)
+					var card := PanelContainer.new()
+					card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+					InkTheme.apply_card_panel(card, InkTheme.GOLD if afford else InkTheme.INK_BORDER, 8.0)
+					grid.add_child(card)
+					var ih := HBoxContainer.new()
+					ih.add_theme_constant_override("separation", 8)
+					card.add_child(ih)
+					var ico := TextureRect.new()
+					ico.custom_minimum_size = Vector2(32, 32)
+					ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+					ico.texture = PixelArtGen.get_icon_texture(item.icon)
+					ih.add_child(ico)
+					var pcol := "#f2c96b" if afford else "#ff665c"
+					var ibb = "[b][color=#e4be73]%s[/color][/b]\n[color=#c2b59d]%s[/color]  [color=%s]%d 灵石[/color]" % [item.name, str(item.get("desc", "宗门珍品")), pcol, int(item.price)]
+					ih.add_child(InkTheme.make_rich(ibb, 12))
+					var ib := Button.new()
+					ib.text = "购入"
+					ib.custom_minimum_size = Vector2(76, 38)
+					ib.disabled = not afford
+					InkTheme.apply_button_variant(ib, "gold" if afford else "default")
+					InkTheme.bind_button_juice(ib)
+					ib.pressed.connect(func():
+						if GameState.spirit_stones >= item.price:
+							GameState.spirit_stones -= item.price
+							GameState.add_item(item_id, 1)
+							msg.text = "已购入【%s】放入乾坤袋！" % item.name
+							rebuild_ref[0].call()
+					)
+					ih.add_child(ib)
+
 			"sell_market":
 				var hdr_c := PanelContainer.new()
 				InkTheme.apply_card_panel(hdr_c, InkTheme.GOLD, 10.0)
@@ -738,7 +747,7 @@ func _play_dice_recruit_anim(res: Dictionary, stage_box: VBoxContainer, msg: Lab
 		c.queue_free()
 
 	var tier: Dictionary = res.get("tier", {})
-	var tier_col := Color(str(tier.get("color_hex", "#6eb5ff")))
+	var tier_col = Color(str(tier.get("color_hex", "#6eb5ff")))
 	var rolls: Array = res.get("rolls", [])
 
 	var tray := Control.new()
@@ -763,7 +772,7 @@ func _play_dice_recruit_anim(res: Dictionary, stage_box: VBoxContainer, msg: Lab
 		_recruit_rolling = false
 		return
 
-	var total_pts := int(res.get("total", 0))
+	var total_pts = int(res.get("total", 0))
 	sum_lbl.text = "总点数 %d 点 — 天命定格【%s】！" % [total_pts, str(tier.get("name", ""))]
 	sum_lbl.add_theme_color_override("font_color", tier_col)
 	await get_tree().create_timer(0.38).timeout
@@ -780,7 +789,7 @@ func _render_recruit_card_reveal(res: Dictionary, stage_box: VBoxContainer, msg:
 		c.queue_free()
 
 	var tier: Dictionary = res.get("tier", {})
-	var tier_col := Color(str(tier.get("color_hex", "#6eb5ff")))
+	var tier_col = Color(str(tier.get("color_hex", "#6eb5ff")))
 	var rolls: Array = res.get("rolls", [])
 	var roll_str := " + ".join(rolls.map(func(x): return str(x)))
 
@@ -818,7 +827,7 @@ func _render_recruit_card_reveal(res: Dictionary, stage_box: VBoxContainer, msg:
 	name_h.add_child(nl)
 
 	var tr: Dictionary = res.get("trait", {})
-	var can_in := bool(res.get("can_inner", false))
+	var can_in = bool(res.get("can_inner", false))
 	var gate_txt := "[color=#6eb5a0]达到紫品以上，可直入内门或先在外门历练[/color]" if can_in else "[color=#6eb5ff]根骨为蓝品，须先拜入外门打磨（紫品及以上方可入内门）[/color]"
 	var det_bb := (
 		"问仙骰点数：[color=#f2c96b]%s = %d 点[/color]\n"

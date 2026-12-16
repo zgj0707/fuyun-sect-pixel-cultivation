@@ -45,8 +45,15 @@ var _chase_enemy_id: String = ""
 var _pulse_t: float = 0.0
 var _spirit_orbs: Array[Dictionary] = []
 var _pending_walk_settlement: Dictionary = {}
+var _aid_btn: Button
+var _chase_raid: bool = false
 
 func _ready() -> void:
+	if GameState.world_caravans.is_empty():
+		GameState.init_world_caravans()
+	var raid_result: Dictionary = {}
+	if bool(GameState.vein_raid_event.get("battle_pending", false)):
+		raid_result = GameState.resolve_vein_raid(GameState.last_battle_won)
 	_map_tex = PixelArtGen.get_bg_texture("world_map_scroll")
 	for i in range(7):
 		_clouds.append({
@@ -61,6 +68,8 @@ func _ready() -> void:
 	_cam_offset = Vector2(640, 360) - GameState.world_pos * _cam_zoom
 	_clamp_camera()
 	_build_hud()
+	if not raid_result.is_empty():
+		_log_lbl.text = str(raid_result.get("msg", "")) + ("，获得灵石 %d" % int(raid_result.get("stones", 0)) if GameState.last_battle_won else "")
 	GameState.state_changed.connect(_refresh_hud)
 	InkTheme.settings_changed.connect(_on_settings_changed)
 	_refresh_hud()
@@ -134,12 +143,14 @@ func _process(delta: float) -> void:
 		if GameState.camping_minutes > 0.0:
 			GameState.advance_time(delta * 48.0 * GameState.world_speed)
 		else:
+			if _chase_raid and bool(GameState.vein_raid_event.get("active", false)):
+				GameState.world_target = GameState.vein_raid_event.get("pos", GameState.world_pos)
 			if _chase_enemy_id != "":
 				for ce in GameState.world_enemies:
 					if ce.id == _chase_enemy_id:
 						GameState.world_target = ce.pos
 						break
-			var spd := 95.0 * (1.0 + float(GameState.destiny.get("speed_bonus", 0.0)) + float(GameState.spirit_root.get("speed_bonus", 0.0)) + float(GameState.spell_levels.get("vein_master", 0)) * 0.10)
+			var spd: float = float(GameState.call("get_party_move_speed")) if GameState.has_method("get_party_move_speed") else 128.0
 			spd *= GameState.world_speed
 			var diff := GameState.world_target - GameState.world_pos
 			if diff.length() > 3.0:
@@ -155,6 +166,9 @@ func _process(delta: float) -> void:
 				enter_city.emit(arrived_s)
 			GameState.advance_time(delta * 24.0 * GameState.world_speed)
 
+		_update_world_parties(delta)
+		if not is_inside_tree():
+			return
 		var player_power: int = 1
 		if GameState.has_method("estimate_player_power"):
 			player_power = maxi(1, int(GameState.estimate_player_power()))
@@ -217,6 +231,15 @@ func _gui_input(event: InputEvent) -> void:
 			if event.position.y < 64 or event.position.y > 640:
 				return
 			var wpos := _screen_to_world(event.position)
+			for caravan in GameState.world_caravans:
+				if int(caravan.get("cooldown_days", 0)) <= 0 and wpos.distance_to(caravan.get("pos", Vector2.ZERO)) < 35.0:
+					if GameState.world_pos.distance_to(caravan.get("pos", Vector2.ZERO)) < 70.0:
+						_show_caravan(caravan)
+					else:
+						GameState.world_target = caravan.get("pos", Vector2.ZERO)
+						_log_lbl.text = "正在靠近商队，请到达后点击商队交谈。"
+					return
+			_chase_raid = false
 			for s in GameState.settlements:
 				if wpos.distance_to(s.pos) < 44.0:
 					_chase_enemy_id = ""
@@ -269,8 +292,8 @@ func _draw() -> void:
 	var font := ThemeDB.fallback_font
 	for s in GameState.settlements:
 		var p: Vector2 = s.pos
-		var stype := str(s.get("type", ""))
-		var b_key := "map_market_town" if stype in ["market", "city"] else ("map_vein_shrine" if stype == "vein" else "map_sect_gate")
+		var stype = str(s.get("type", ""))
+		var b_key = "map_market_town" if stype in ["market", "city"] else ("map_vein_shrine" if stype == "vein" else "map_sect_gate")
 		var b_tex := PixelArtGen.get_ui_texture(b_key)
 		if b_tex == null:
 			b_tex = PixelArtGen.get_ui_texture("map_sect_gate")
@@ -295,6 +318,18 @@ func _draw() -> void:
 		var state_text: String = " [追击]" if state == "chase" else (" [溃逃]" if state == "flee" else (" [撤回]" if state == "return" else ""))
 		var state_color: Color = Color("#ff776b") if state == "chase" else (Color("#aaa9a5") if state == "flee" else threat.color)
 		_draw_nameplate(font, p + Vector2(0, -26), "%s %s%s" % [e.name, threat.text, state_text], state_color, InkTheme.CINNABAR, 13)
+
+	for caravan in GameState.world_caravans:
+		if int(caravan.get("cooldown_days", 0)) > 0:
+			continue
+		var cp: Vector2 = caravan.get("pos", Vector2.ZERO)
+		var col: Color = Color("#79e6e0") if bool(caravan.get("escort_active", false)) else InkTheme.GOLD
+		draw_circle(cp, 12.0, col)
+		_draw_nameplate(font, cp + Vector2(0, -18), ("[护镖中] " if bool(caravan.get("escort_active", false)) else "[商队] ") + str(caravan.get("name", "")), col, col, 13)
+	if bool(GameState.vein_raid_event.get("active", false)):
+		var rp: Vector2 = GameState.vein_raid_event.get("pos", Vector2.ZERO)
+		draw_circle(rp, 16.0, InkTheme.CINNABAR)
+		_draw_nameplate(font, rp + Vector2(0, -22), "[攻脉] " + str(GameState.vein_raid_event.get("attacker_name", "敌宗")), Color("#ff776b"), InkTheme.CINNABAR, 15)
 
 	# 主角金色旋转莲台双环 + 精简铭牌
 	var ptex := PixelArtGen.get_cultivator_texture("leader")
@@ -395,6 +430,20 @@ func _build_hud() -> void:
 				_log_lbl.text = err
 				_refresh_hud()
 		)
+	)
+	_aid_btn = Button.new()
+	_aid_btn.text = "驰援灵脉"
+	_aid_btn.position = Vector2(850, 58)
+	InkTheme.apply_button_variant(_aid_btn, "gold")
+	add_child(_aid_btn)
+	_aid_btn.pressed.connect(func():
+		_chase_raid = true
+		_chase_enemy_id = ""
+		_pending_walk_settlement = {}
+		_user_paused = false
+		GameState.world_paused = false
+		GameState.camping_minutes = 0.0
+		GameState.world_target = GameState.vein_raid_event.get("pos", GameState.world_pos)
 	)
 	_build_task_panel()
 
@@ -512,6 +561,7 @@ func _make_hud_chip(parent: HBoxContainer, icon_key: String, col: Color) -> Labe
 	return lb
 
 func _refresh_hud() -> void:
+	_aid_btn.visible = bool(GameState.vein_raid_event.get("active", false))
 	_ad_gift_btn.text = "仙缘赐礼(%d/%d)" % [GameState.get_ad_remaining("supply_gift"), GameState.get_ad_limit("supply_gift")]
 	_ad_gift_btn.disabled = GameState.get_ad_remaining("supply_gift") <= 0
 	if GameState.camping_minutes > 0.0:
@@ -529,7 +579,7 @@ func _refresh_hud() -> void:
 	var dh := GameState.get_dao_heart_buff()
 	var tp := GameState.get_time_period()
 	var sea := GameState.get_season_info()
-	var tp_str := ("%s%s(灵材掉落加成)" if bool(tp.night_bonus) else "%s%s") % [str(sea.name), str(tp.name)]
+	var tp_str = ("%s%s(灵材掉落加成)" if bool(tp.night_bonus) else "%s%s") % [str(sea.name), str(tp.name)]
 	_hud_name_lbl.text = "%s (%s)" % [GameState.player_name, realm.name]
 	_hud_stones_lbl.text = "灵石 %d" % GameState.spirit_stones
 	_hud_disc_lbl.text = "弟子 %d%s" % [GameState.get_total_disciples(), w_str]
@@ -540,7 +590,10 @@ func _refresh_hud() -> void:
 	_hud_qi_lbl.add_theme_color_override("font_color", InkTheme.GOLD if can_bt else Color("#9cdcf2"))
 	_spells_btn.text = "功法(可破境)" if can_bt else "功法"
 	_refresh_tasks()
-	_hud_time_lbl.text = "%s %s | %s" % [tp_str, GameState.format_calendar().substr(4), status]
+	var move_speed: float = float(GameState.call("get_party_move_speed")) if GameState.has_method("get_party_move_speed") else 128.0
+	var streak_value: Variant = GameState.get("win_streak")
+	var streak: int = int(streak_value) if streak_value != null else 0
+	_hud_time_lbl.text = "%s %d/%d | %s | 行速%d%s" % [tp_str, GameState.month_count, GameState.day_count, status, int(move_speed), (" 连胜%d" % streak if streak >= 2 else "")]
 	_pause_btn.text = "▶继续" if GameState.world_paused else "⏸暂停"
 	InkTheme.apply_button_variant(_s1_btn, "primary" if GameState.world_speed < 1.5 and not GameState.world_paused else "default")
 	InkTheme.apply_button_variant(_s2_btn, "primary" if GameState.world_speed >= 1.5 and not GameState.world_paused else "default")
@@ -639,7 +692,7 @@ func _open_travel_confirm(s: Dictionary) -> void:
 	InkTheme.apply_card_panel(info_card, InkTheme.GOLD, 10.0)
 	v.add_child(info_card)
 	var tp_col := "#6eb5a0" if GameState.spirit_stones >= 50 else "#ff665c"
-	var info_bb := "当前队伍尚在城外，可选择 [color=#6eb5a0]御风步行前往[/color]（抵达自动入城），或耗费 [color=%s]50 灵石[/color] 催动宗门灵阵立即直达城内。" % tp_col
+	var info_bb = "当前队伍尚在城外，可选择 [color=#6eb5a0]御风步行前往[/color]（抵达自动入城），或耗费 [color=%s]50 灵石[/color] 催动宗门灵阵立即直达城内。" % tp_col
 	info_card.add_child(InkTheme.make_rich(info_bb, 14))
 
 	var row := HBoxContainer.new()
@@ -732,7 +785,7 @@ func _open_save_menu(initial_tab: String = "save") -> void:
 	v.add_child(msg)
 
 	var tab_btns: Dictionary = {}
-	var render_cfg_ref := [Callable()]
+	var render_cfg_ref = [Callable()]
 	var render_cfg := func(tid: String) -> void:
 		for k in tab_btns:
 			InkTheme.apply_button_variant(tab_btns[k], "gold" if k == tid else "default")
@@ -931,7 +984,7 @@ func _open_settlement(s: Dictionary, initial_tab: String = "") -> void:
 	msg.add_theme_color_override("font_color", InkTheme.JADE_LIGHT)
 	hero_r.add_child(msg)
 
-	var stype := str(s.get("type", "market"))
+	var stype = str(s.get("type", "market"))
 	var tab_specs := []
 	if stype == "sect":
 		tab_specs = [["收徒堂", "recruit"], ["炼丹房", "alchemy"], ["宗门建设", "halls"], ["护山灵泉", "spring"]]
@@ -954,13 +1007,13 @@ func _open_settlement(s: Dictionary, initial_tab: String = "") -> void:
 	content_sc.add_child(content)
 
 	var tab_btns := {}
-	var render_tab_ref := [Callable()]
+	var render_tab_ref = [Callable()]
 	var render_tab := func(tab_id: String) -> void:
 		for k in tab_btns:
 			InkTheme.apply_button_variant(tab_btns[k], "gold" if k == tab_id else "default")
 		for c in content.get_children():
 			c.queue_free()
-		var discount := 1.0 - float(GameState.destiny.get("recruit_discount", 0.0))
+		var discount = 1.0 - float(GameState.destiny.get("recruit_discount", 0.0))
 		var hire_cost := int(35 * discount)
 		match tab_id:
 			"recruit":
@@ -978,7 +1031,7 @@ func _open_settlement(s: Dictionary, initial_tab: String = "") -> void:
 						msg.text = "灵石不足！"
 				)
 				content.add_child(b1)
-				var preach_lv := int(GameState.sect_halls.get("preach_hall", 1))
+				var preach_lv = int(GameState.sect_halls.get("preach_hall", 1))
 				var b2 := Button.new()
 				b2.text = "特招内门剑修 (+1名 %d灵石 需声望10)" % int(85 * discount)
 				b2.custom_minimum_size = Vector2(0, 46)
@@ -994,7 +1047,7 @@ func _open_settlement(s: Dictionary, initial_tab: String = "") -> void:
 				content.add_child(b2)
 				for extra_u in [["inner_tank", "内门体修", 90], ["inner_talisman", "内门符修", 95]]:
 					var eb := Button.new()
-					var ec := int(float(extra_u[2]) * discount)
+					var ec = int(float(extra_u[2]) * discount)
 					eb.text = "特招%s (+1名 %d灵石 %s)" % [extra_u[1], ec, "可招募" if preach_lv >= 2 else "需传功堂2级"]
 					eb.custom_minimum_size = Vector2(0, 44)
 					eb.disabled = (preach_lv < 2 or GameState.spirit_stones < ec)
@@ -1008,7 +1061,7 @@ func _open_settlement(s: Dictionary, initial_tab: String = "") -> void:
 					)
 					content.add_child(eb)
 			"alchemy":
-				var al_lv := int(GameState.sect_halls.get("alchemy_pavilion", 1))
+				var al_lv = int(GameState.sect_halls.get("alchemy_pavilion", 1))
 				var head_al := Label.new()
 				head_al.text = "炼丹阁 第 %d 重 (灵石消耗-%d%%) | 灵草×%d 妖狼利齿×%d 凝煞丹核×%d" % [
 					al_lv, (al_lv - 1) * 15, _count_item("spirit_herb"), _count_item("wolf_fang"), _count_item("blood_core")
@@ -1032,10 +1085,10 @@ func _open_settlement(s: Dictionary, initial_tab: String = "") -> void:
 					var ico := TextureRect.new()
 					ico.custom_minimum_size = Vector2(36, 36)
 					ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-					var pill_icon := str(GameState.ITEM_DEFS.get(rec.id, {}).get("icon", "pill"))
+					var pill_icon = str(GameState.ITEM_DEFS.get(rec.id, {}).get("icon", "pill"))
 					ico.texture = PixelArtGen.get_icon_texture(pill_icon)
 					rh.add_child(ico)
-					var req_lv := int(rec.get("req_lv", 1))
+					var req_lv = int(rec.get("req_lv", 1))
 					var have_mat := _count_item(rec.mat_id)
 					var need_mat := int(rec.mat_cnt)
 					var cost_st := GameState.get_alchemy_stone_cost(int(rec.stone_cost))
@@ -1050,8 +1103,8 @@ func _open_settlement(s: Dictionary, initial_tab: String = "") -> void:
 					]
 					rh.add_child(rl)
 					var cb := Button.new()
-					var unlocked := (al_lv >= req_lv)
-					var can_craft := (unlocked and have_mat >= need_mat and GameState.spirit_stones >= cost_st)
+					var unlocked: bool = (al_lv >= req_lv)
+					var can_craft: bool = (unlocked and have_mat >= need_mat and GameState.spirit_stones >= cost_st)
 					cb.text = ("需炼丹阁%d级" % req_lv) if not unlocked else ("开炉炼丹" if can_craft else ("缺少" + mat_name if have_mat < need_mat else "灵石不足"))
 					cb.disabled = not can_craft
 					cb.custom_minimum_size = Vector2(142, 40)
@@ -1072,7 +1125,7 @@ func _open_settlement(s: Dictionary, initial_tab: String = "") -> void:
 				content.add_child(h_head)
 				for hd in GameState.SECT_HALL_DEFS:
 					var hid := str(hd.id)
-					var hlv := int(GameState.sect_halls.get(hid, 1))
+					var hlv = int(GameState.sect_halls.get(hid, 1))
 					var hcost := GameState.get_hall_upgrade_cost(hid)
 					var row := PanelContainer.new()
 					InkTheme.apply_paper_panel(row, 8.0)
@@ -1091,7 +1144,7 @@ func _open_settlement(s: Dictionary, initial_tab: String = "") -> void:
 					hl_lbl.add_theme_font_size_override("font_size", 14)
 					hl_lbl.add_theme_color_override("font_color", InkTheme.INK_DARK)
 					hl_lbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0))
-					var cost_txt := "已达最高三重" if bool(hcost.maxed) else ("消耗：%d 灵石、%s×1（持有 %d）" % [
+					var cost_txt = "已达最高三重" if bool(hcost.maxed) else ("消耗：%d 灵石、%s×1（持有 %d）" % [
 						int(hcost.stones), GameState.ITEM_DEFS[hcost.mat_id].name, _count_item(hcost.mat_id)
 					])
 					hl_lbl.text = "【%s 第%d/%d重】%s\n%s" % [hd.name, hlv, int(hd.max_lv), hd.desc, cost_txt]
@@ -1138,7 +1191,7 @@ func _open_settlement(s: Dictionary, initial_tab: String = "") -> void:
 			"vein":
 				var vstate: Dictionary = GameState.controlled_veins.get(s.id, {"claimed": false, "stored_stones": 0, "stored_qi": 0})
 				var cleared := GameState.is_vein_clear()
-				var claimed := bool(vstate.get("claimed", false))
+				var claimed = bool(vstate.get("claimed", false))
 				var vinfo := Label.new()
 				vinfo.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 				if not cleared:
@@ -1252,7 +1305,7 @@ func _open_settlement(s: Dictionary, initial_tab: String = "") -> void:
 		tab_btns[tspec[1]] = tb
 		tabs.add_child(tb)
 
-	var first_tab := initial_tab if initial_tab != "" else str(tab_specs[0][1])
+	var first_tab = initial_tab if initial_tab != "" else str(tab_specs[0][1])
 	render_tab.call(first_tab)
 
 func _build_task_panel() -> void:
@@ -1409,3 +1462,88 @@ func _show_tutorial_step(step_idx: int) -> void:
 			_show_notice(message)
 	)
 	buttons.add_child(next)
+
+func _update_world_parties(delta: float) -> void:
+	for caravan in GameState.world_caravans:
+		if int(caravan.get("cooldown_days", 0)) > 0:
+			continue
+		var start: Vector2 = GameState._world_location_pos(str(caravan.get("from_loc", "")))
+		var target: Vector2 = GameState._world_location_pos(str(caravan.get("to_loc", "")))
+		var pos: Vector2 = caravan.get("pos", start)
+		pos = pos.move_toward(target, float(caravan.get("speed", 40.0)) * delta * GameState.world_speed)
+		caravan["pos"] = pos
+		caravan["progress"] = 1.0 - pos.distance_to(target) / maxf(start.distance_to(target), 1.0)
+		if pos.distance_to(target) < 0.01:
+			if bool(caravan.get("escort_active", false)):
+				var result: Dictionary = GameState.complete_caravan_escort(str(caravan.get("id", "")))
+				_log_lbl.text = "护镖完成，获得灵石 %d" % int(result.get("stones", 0))
+			else:
+				var old_from: String = str(caravan.get("from_loc", ""))
+				caravan["from_loc"] = caravan.get("to_loc", "")
+				caravan["to_loc"] = old_from
+				caravan["progress"] = 0.0
+	var raid: Dictionary = GameState.vein_raid_event
+	if not bool(raid.get("active", false)):
+		_chase_raid = false
+		return
+	var pos: Vector2 = raid.get("pos", Vector2.ZERO)
+	var target: Vector2 = raid.get("target_pos", Vector2.ZERO)
+	pos = pos.move_toward(target, 20.0 * delta * GameState.world_speed)
+	raid["pos"] = pos
+	if GameState.world_pos.distance_to(pos) < 34.0:
+		raid["battle_pending"] = true
+		_chase_raid = false
+		GameState.world_paused = true
+		var enemy: Dictionary = {"id": "vein_raid", "name": str(raid.get("attacker_name", "敌宗")) + "攻脉队", "faction_id": str(raid.get("attacker_faction", "")), "role_key": "enemy_sect", "is_vein_raid": true, "squads": [{"unit_id": "enemy_sect", "count": 7}, {"unit_id": "inner_tank", "count": 2}], "reward_stones": 0, "loot_pool": []}
+		enter_battle.emit(enemy)
+	elif pos.distance_to(target) < 0.01:
+		var result: Dictionary = GameState.resolve_vein_raid(false)
+		_log_lbl.text = str(result.get("msg", "灵脉受损"))
+
+func _show_caravan(caravan: Dictionary) -> void:
+	var panel: PanelContainer = PanelContainer.new()
+	panel.position = Vector2(390, 220)
+	panel.custom_minimum_size = Vector2(500, 0)
+	InkTheme.apply_ink_panel(panel, 10.0)
+	_modal_layer.add_child(panel)
+	var box: VBoxContainer = VBoxContainer.new()
+	panel.add_child(box)
+	var label: Label = Label.new()
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.text = "商队遭遇：" + str(caravan.get("name", ""))
+	box.add_child(label)
+	for action in ["互通有无", "承接护镖", "截道劫镖", "离开"]:
+		var button: Button = Button.new()
+		button.text = action
+		box.add_child(button)
+		button.pressed.connect(func():
+			var cid: String = str(caravan.get("id", ""))
+			if action == "互通有无":
+				var good_id: String = str(caravan.get("cargo_good", ""))
+				var item: Dictionary = GameState.ITEM_DEFS.get(good_id, {})
+				var nearest: String = ""
+				var dist: float = INF
+				for loc in GameState.TRADE_LOCATIONS:
+					var d: float = GameState.world_pos.distance_to(GameState._world_location_pos(str(loc)))
+					if d < dist:
+						dist = d
+						nearest = str(loc)
+				var advice: String = "暂无可比较的商路价格"
+				for source_good in GameState.get_trade_goods_for_location(str(caravan.get("from_loc", ""))):
+					if str(source_good.get("id", "")) == good_id:
+						for dest_good in GameState.get_trade_goods_for_location(nearest):
+							if str(dest_good.get("id", "")) == good_id:
+								var margin: int = int(dest_good.get("sell_price", 0)) - int(source_good.get("buy_price", 0))
+								advice = "从出发地买入并在最近城池卖出，每件差价 %d 灵石%s" % [margin, "，可考虑跑商" if margin > 0 else "，不建议跑商"]
+				label.text = "所载 %s x%d。%s" % [str(item.get("name", good_id)), int(caravan.get("cargo_count", 0)), advice]
+			elif action == "承接护镖":
+				var result: Dictionary = GameState.start_caravan_escort(cid)
+				_log_lbl.text = str(result.get("msg", "")) + "，目标据点：" + str(caravan.get("to_loc", ""))
+				panel.queue_free()
+			elif action == "截道劫镖":
+				var result: Dictionary = GameState.raid_caravan_penalty(cid)
+				_log_lbl.text = str(result.get("msg", "")) + "，势力关系大降"
+				panel.queue_free()
+			else:
+				panel.queue_free()
+		)

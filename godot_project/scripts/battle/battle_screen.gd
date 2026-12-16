@@ -11,6 +11,10 @@ var _enemy_group: Dictionary = {}
 var _canvas: Control
 var _phase: String = "deploy"
 var _active_array: String = "xuangui"
+var _battle_order: String = "charge"
+var _order_box: VBoxContainer
+var _order_label: Label
+var _order_buttons: Dictionary = {}
 
 var _ally_bar: ProgressBar
 var _enemy_bar: ProgressBar
@@ -104,11 +108,13 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_SPACE:
 				_toggle_pause()
 			KEY_1:
-				_set_stance("engage")
+				_set_battle_order("charge")
 			KEY_2:
-				_set_stance("hold")
+				_set_battle_order("hold")
 			KEY_3:
-				_set_stance("volley")
+				_set_battle_order("follow")
+			KEY_4:
+				_set_battle_order("focus_boss")
 			KEY_Q:
 				_cast_edict("rain")
 			KEY_W:
@@ -123,7 +129,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				_cycle_speed()
 			KEY_TAB:
 				var idx := _squad_order_keys.find(_selected_squad_id)
-				var next_id := _squad_order_keys[(idx + 1) % _squad_order_keys.size()]
+				var next_id = _squad_order_keys[(idx + 1) % _squad_order_keys.size()]
 				_select_squad(next_id)
 				_push_log("切换统御：%s" % ("全军" if next_id == "all" else GameState.UNIT_DEFS[next_id].name))
 
@@ -159,15 +165,15 @@ func _spawn_units() -> void:
 	var lin := GameState.get_lineage_bonuses()
 	var bty := GameState.get_active_beauty_bonuses()
 	var res := GameState.get_build_resonances()
-	var grand_lv := int(GameState.spell_levels.get("grand_array", 0))
-	var imm_lv := int(GameState.spell_levels.get("immortal_body", 0))
-	var shield_pct := float(imm_lv) * 0.12 + float(tb.get("shield_pct", 0.0))
-	var extra_spd_mult := 1.0 + float(tb.get("atk_spd_pct", 0.0))
+	var grand_lv = int(GameState.spell_levels.get("grand_array", 0))
+	var imm_lv = int(GameState.spell_levels.get("immortal_body", 0))
+	var shield_pct = float(imm_lv) * 0.12 + float(tb.get("shield_pct", 0.0))
+	var extra_spd_mult = 1.0 + float(tb.get("atk_spd_pct", 0.0))
 
 	var l_stats := GameState.get_leader_combat_stats()
-	var l_hp := int(round(float(l_stats.hp) * (1.0 + float(tb.get("hp_pct", 0.0)) + float(tsyn.get("hp_pct", 0.0)))))
-	var l_atk := int(round(float(l_stats.atk) * (1.0 + float(tb.get("all_atk_pct", 0.0)) + float(tb.get("sword_atk_pct", 0.0)) + float(tsyn.get("atk_pct", 0.0)) + float(grand_lv) * 0.06)))
-	var l_def := int(l_stats.def) + int(tb.get("all_def_flat", 0)) + grand_lv * 2
+	var l_hp = int(round(float(l_stats.hp) * (1.0 + float(tb.get("hp_pct", 0.0)) + float(tsyn.get("hp_pct", 0.0)))))
+	var l_atk = int(round(float(l_stats.atk) * (1.0 + float(tb.get("all_atk_pct", 0.0)) + float(tb.get("sword_atk_pct", 0.0)) + float(tsyn.get("atk_pct", 0.0)) + float(grand_lv) * 0.06)))
+	var l_def = int(l_stats.def) + int(tb.get("all_def_flat", 0)) + grand_lv * 2
 	var l_unit := _make_unit_dict(
 		"leader", "leader", GameState.player_name, "ally", true, "sword", 145.0,
 		l_hp, l_atk, l_def, 78.0, 0.86 / extra_spd_mult, Vector2(410, 350), 1
@@ -217,7 +223,7 @@ func _spawn_units() -> void:
 
 	var wscale: float = float(_enemy_group.get("wave_scale", 1.0))
 	var hp_debuff: float = float(_enemy_group.get("hp_debuff", 1.0))
-	var tower_mod := str(_enemy_group.get("tower_mod", ""))
+	var tower_mod = str(_enemy_group.get("tower_mod", ""))
 	var enemy_def_bonus := 6 if tower_mod == "iron_seal" else 0
 	for esq in _enemy_group.get("squads", []):
 		var euid: String = esq.unit_id
@@ -461,6 +467,25 @@ func _build_hud() -> void:
 		_combat_arr_btns[aid] = ab
 		_combat_array_box.add_child(ab)
 
+	_order_box = VBoxContainer.new()
+	_order_box.position = Vector2(124, 124)
+	_order_box.add_theme_constant_override("separation", 3)
+	add_child(_order_box)
+	_order_label = Label.new()
+	_order_label.add_theme_font_size_override("font_size", 14)
+	_order_label.add_theme_color_override("font_color", Color("#f2cf80"))
+	_order_box.add_child(_order_label)
+	for entry in [["charge", "1 全军冲锋"], ["hold", "2 结阵固守"], ["follow", "3 跟随掌门"], ["focus_boss", "4 集火敌酋"]]:
+		var button := Button.new()
+		button.text = entry[1]
+		button.custom_minimum_size = Vector2(112, 30)
+		button.add_theme_font_size_override("font_size", 12)
+		InkTheme.bind_button_juice(button)
+		button.pressed.connect(_set_battle_order.bind(entry[0]))
+		_order_buttons[entry[0]] = button
+		_order_box.add_child(button)
+	_refresh_battle_order()
+
 	# 屏幕左侧可简化收起的弟子气血栏
 	_squad_drawer_panel = PanelContainer.new()
 	_squad_drawer_panel.position = Vector2(14, 294)
@@ -682,10 +707,11 @@ func _set_phase(p: String) -> void:
 	_squad_drawer_panel.visible = (p == "combat")
 	_stance_box.visible = (p == "combat")
 	_combat_array_box.visible = (p == "combat")
+	_order_box.visible = (p == "combat")
 	if p != "combat":
 		_hide_skill_detail()
-	var aname := str(GameState.ARRAY_DEFS.get(_active_array, {}).get("name", "古阵"))
-	var mod_id := str(_enemy_group.get("tower_mod", ""))
+	var aname = str(GameState.ARRAY_DEFS.get(_active_array, {}).get("name", "古阵"))
+	var mod_id = str(_enemy_group.get("tower_mod", ""))
 	var mod_txt := ""
 	if mod_id != "" and GameState.TOWER_MODIFIERS.has(mod_id):
 		mod_txt = " 法则:%s" % GameState.TOWER_MODIFIERS[mod_id].name
@@ -778,6 +804,27 @@ func _apply_formation(aid: String) -> void:
 				u.pos = Vector2(490.0 - absf(row) * 34.0 - float(int(idx / 5)) * 28.0, 340.0 + row * 46.0)
 			u.slot = u.pos
 
+func _refresh_battle_order() -> void:
+	var names: Dictionary = {"charge": "全军冲锋", "hold": "结阵固守", "follow": "跟随掌门", "focus_boss": "集火敌酋"}
+	_order_label.text = "军令：" + str(names[_battle_order])
+	for key in _order_buttons:
+		var button: Button = _order_buttons[key]
+		button.modulate = Color("#f5d275") if key == _battle_order else Color.WHITE
+
+func _set_battle_order(order: String) -> void:
+	if _phase != "combat":
+		return
+	_battle_order = order
+	for u in _canvas.units:
+		if u.team == "ally" and not u.is_leader:
+			u.order = ""
+			u.move_timer = 0.0
+			if order == "hold":
+				u["order_anchor"] = u.pos
+	_refresh_battle_order()
+	_push_log(_order_label.text + "！")
+	AudioMgr.play_sfx("ui_click", -8.0, 0.06)
+
 func _issue_order(order: String) -> void:
 	for u in _canvas.units:
 		if u.team == "ally" and (_selected_squad_id == "all" or u.unit_id == _selected_squad_id):
@@ -800,13 +847,13 @@ func _cast_edict(eid: String) -> void:
 	_mana = maxf(0.0, _mana - cost)
 	var bty := GameState.get_active_beauty_bonuses()
 	var res := GameState.get_build_resonances()
-	var spell_mult := (1.15 if GameState.spirit_root.id == "fire" else 1.0) * (1.0 + float(bty.get("spell_pct", 0.0)) + float(res.get("spell_pct", 0.0)) + float(tb.get("spell_pct", 0.0)))
+	var spell_mult = (1.15 if GameState.spirit_root.id == "fire" else 1.0) * (1.0 + float(bty.get("spell_pct", 0.0)) + float(res.get("spell_pct", 0.0)) + float(tb.get("spell_pct", 0.0)))
 	if str(_enemy_group.get("tower_mod", "")) == "frost_mire":
 		spell_mult *= 1.25
 	if eid == "rain":
-		var dmg := 52.0 * (1.0 + float(GameState.spell_levels.get("arrow_rain", 0)) * 0.18) * spell_mult
+		var dmg = 52.0 * (1.0 + float(GameState.spell_levels.get("arrow_rain", 0)) * 0.18) * spell_mult
 		for i in range(mini(8, enemies.size())):
-			var t := enemies[randi() % enemies.size()]
+			var t = enemies[randi() % enemies.size()]
 			_canvas.sky_swords.append({"pos": t.pos, "age": 0.0, "life": 0.45, "color": Color("#8ce0ff")})
 			_apply_damage(t, dmg, null, true)
 		_canvas.edict_fx.append({"kind": "rain", "pos": Vector2(640, 360), "age": 0.0, "life": 0.4})
@@ -822,7 +869,7 @@ func _cast_edict(eid: String) -> void:
 		_push_log("神通【玄龟固阵】全军罡气护体！")
 	elif eid == "five":
 		var center: Vector2 = enemies[0].pos
-		var dmg := 74.0 * (1.0 + float(GameState.spell_levels.get("five_elements", 0)) * 0.20) * spell_mult
+		var dmg = 74.0 * (1.0 + float(GameState.spell_levels.get("five_elements", 0)) * 0.20) * spell_mult
 		for c in [Color("#e8c55a"), Color("#6ac98e"), Color("#6cbde8"), Color("#e85d46")]:
 			_canvas.sky_swords.append({"pos": center + Vector2(randf_range(-40, 40), randf_range(-30, 30)), "age": 0.0, "life": 0.48, "color": c, "kind": "thunder"})
 		for e in enemies:
@@ -837,7 +884,7 @@ func _cast_edict(eid: String) -> void:
 		AudioMgr.play_sfx("edict_five", -4.0, 0.03)
 		_push_log("神通【五行天雷】雷火轰鸣！")
 	if float(tb.get("extra_thunder", 0.0)) > 0.0 and not enemies.is_empty():
-		var lt := enemies[randi() % enemies.size()]
+		var lt = enemies[randi() % enemies.size()]
 		_canvas.sky_swords.append({"pos": lt.pos, "age": 0.0, "life": 0.4, "color": Color("#e0bc75")})
 		_apply_damage(lt, 60.0 * spell_mult, null, true)
 
@@ -863,7 +910,7 @@ func _cast_leader_skill() -> void:
 	_leader_skill_cd = 14.0 * (1.0 - float(tb.get("leader_boost", 0.0)))
 	var is_jade: bool = (GameState.equipped.get("weapon", "") == "jade_sword")
 	var sname := "碧霄贯虹剑" if is_jade else "青锋破月斩"
-	var dmg := float(leader.atk) * (2.65 if is_jade else 2.25) * (1.0 + float(tb.get("leader_boost", 0.0)))
+	var dmg = float(leader.atk) * (2.65 if is_jade else 2.25) * (1.0 + float(tb.get("leader_boost", 0.0)))
 	_canvas.edict_fx.append({"kind": "leader_slash", "start": leader.pos, "pos": best_e.pos, "age": 0.0, "life": 0.48})
 	_canvas.flares.append({"pos": best_e.pos, "radius": 110.0, "age": 0.0, "life": 0.42, "color": Color("#fff3b8")})
 	_canvas.shockwaves.append({"pos": best_e.pos, "radius": 150.0, "age": 0.0, "life": 0.44, "color": InkTheme.GOLD_BRIGHT})
@@ -888,7 +935,7 @@ func _cast_beauty_skill() -> void:
 		return
 	var tb := GameState.get_tower_bonuses()
 	_beauty_skill_cd = 18.0 * (1.0 - float(tb.get("beauty_boost", 0.0)))
-	var mult := 1.0 + float(tb.get("beauty_boost", 0.0))
+	var mult = 1.0 + float(tb.get("beauty_boost", 0.0))
 	var enemies := _get_alive_team("enemy")
 	var allies := _get_alive_team("ally")
 	AudioMgr.play_sfx("beauty_chime", -3.0, 0.03)
@@ -954,9 +1001,9 @@ func _process(delta: float) -> void:
 			var res := GameState.get_build_resonances()
 			var tb := GameState.get_tower_bonuses()
 			var tsyn := GameState.get_tower_synergies()
-			var tower_mod := str(_enemy_group.get("tower_mod", ""))
+			var tower_mod = str(_enemy_group.get("tower_mod", ""))
 			var mod_mana_mult := 2.0 if tower_mod == "spirit_surge" else 1.0
-			var mana_regen := 6.5 * float(dh.mana_mult) * float(GameState.spirit_root.get("mana_regen_mult", 1.0)) * (1.0 + float(GameState.spell_levels.get("vein_master", 0)) * 0.14 + float(GameState.spell_levels.get("arrow_rain", 0)) * 0.08 + float(lin.get("mana_pct", 0.0)) + float(bty.get("mana_pct", 0.0)) + float(res.get("mana_pct", 0.0)) + float(tb.get("mana_pct", 0.0)) + float(tsyn.get("mana_pct", 0.0))) * mod_mana_mult
+			var mana_regen = 6.5 * float(dh.mana_mult) * float(GameState.spirit_root.get("mana_regen_mult", 1.0)) * (1.0 + float(GameState.spell_levels.get("vein_master", 0)) * 0.14 + float(GameState.spell_levels.get("arrow_rain", 0)) * 0.08 + float(lin.get("mana_pct", 0.0)) + float(bty.get("mana_pct", 0.0)) + float(res.get("mana_pct", 0.0)) + float(tb.get("mana_pct", 0.0)) + float(tsyn.get("mana_pct", 0.0))) * mod_mana_mult
 			_mana = minf(100.0, _mana + mana_regen * dt)
 			if tower_mod == "thunder_domain":
 				_tower_thunder_t -= dt
@@ -964,7 +1011,7 @@ func _process(delta: float) -> void:
 					_tower_thunder_t = 5.0
 					var ens := _get_alive_team("enemy")
 					if not ens.is_empty():
-						var tgt := ens[randi() % ens.size()]
+						var tgt = ens[randi() % ens.size()]
 						_canvas.sky_swords.append({"pos": tgt.pos, "age": 0.0, "life": 0.45, "color": Color("#c998ff"), "kind": "thunder"})
 						_apply_damage(tgt, 68.0, null, true)
 						_push_log("天雷劫域劈落劫雷！")
@@ -1007,7 +1054,7 @@ func _on_skill_btn_exit(sid: String) -> void:
 
 func _show_skill_detail(sid: String) -> void:
 	var tb := GameState.get_tower_bonuses()
-	var cost_mult := 1.0 - float(tb.get("mana_cost_disc", 0.0))
+	var cost_mult = 1.0 - float(tb.get("mana_cost_disc", 0.0))
 	var icon_key := "skill_rain"
 	var title_txt := ""
 	var cost_txt := ""
@@ -1053,8 +1100,8 @@ func _hide_skill_detail() -> void:
 
 func _update_edict_labels() -> void:
 	var tb := GameState.get_tower_bonuses()
-	var cost_mult := 1.0 - float(tb.get("mana_cost_disc", 0.0))
-	var specs := {"rain": ["万剑齐发 (Q)", 35.0 * cost_mult], "turtle": ["玄龟固阵 (W)", 25.0 * cost_mult], "five": ["五行天雷 (E)", 45.0 * cost_mult]}
+	var cost_mult = 1.0 - float(tb.get("mana_cost_disc", 0.0))
+	var specs = {"rain": ["万剑齐发 (Q)", 35.0 * cost_mult], "turtle": ["玄龟固阵 (W)", 25.0 * cost_mult], "five": ["五行天雷 (E)", 45.0 * cost_mult]}
 	for k in _edict_btns:
 		var btn: Button = _edict_btns[k]
 		var cost: float = float(specs[k][1])
@@ -1062,7 +1109,7 @@ func _update_edict_labels() -> void:
 		btn.text = ("%s\n消耗 %d 灵力" % [specs[k][0], int(round(cost))]) if lack <= 0 else ("%s\n尚缺 %d 灵力" % [specs[k][0], lack])
 		btn.modulate = Color.WHITE if lack <= 0 else Color(0.62, 0.64, 0.68, 0.90)
 	if _leader_skill_btn != null:
-		var sname := "碧霄贯虹剑" if GameState.equipped.get("weapon", "") == "jade_sword" else "青锋破月斩"
+		var sname = "碧霄贯虹剑" if GameState.equipped.get("weapon", "") == "jade_sword" else "青锋破月斩"
 		_leader_skill_btn.text = ("%s (F)\n无消耗 可施放" % sname) if _leader_skill_cd <= 0.0 else ("%s (F)\n冷却 %d 秒" % [sname, int(ceil(_leader_skill_cd))])
 		_leader_skill_btn.modulate = Color.WHITE if _leader_skill_cd <= 0.0 else Color(0.62, 0.64, 0.68, 0.90)
 	if _beauty_skill_btn != null:
@@ -1170,11 +1217,11 @@ func _step_combat(dt: float) -> void:
 				_push_log("%s蓄力震地重击，注意规避红圈！" % u.name)
 				continue
 
-		if u.team == "ally" and u.order == "retreat":
+		if u.team == "ally" and u.is_leader and u.order == "retreat":
 			_move_unit(u, Vector2(40, u.pos.y), float(u.speed) * 1.15 * dt)
 			continue
 
-		if u.team == "ally" and float(u.move_timer) > 0.0:
+		if u.team == "ally" and u.is_leader and float(u.move_timer) > 0.0:
 			u.move_timer = float(u.move_timer) - dt
 			if u.pos.distance_to(u.move_target) > 8.0:
 				_move_unit(u, u.move_target, float(u.speed) * 1.12 * dt)
@@ -1187,7 +1234,12 @@ func _step_combat(dt: float) -> void:
 		var best_d := 999999.0
 		for t in targets:
 			var d: float = u.pos.distance_to(t.pos)
-			if t.role == "tank":
+			if u.team == "ally" and not u.is_leader:
+				if _battle_order == "focus_boss":
+					d = -float(t.max_hp) - (1000000.0 if t.role == "boss" or bool(t.get("is_boss", false)) else 0.0)
+				elif _battle_order == "follow":
+					d = t.pos.distance_to(leader_pos)
+			elif t.role == "tank":
 				d *= 0.72
 			if d < best_d:
 				best_d = d
@@ -1195,6 +1247,7 @@ func _step_combat(dt: float) -> void:
 
 		if best_t.is_empty():
 			continue
+		best_d = u.pos.distance_to(best_t.pos)
 
 		var eff_range: float = float(u.range)
 		var eff_interval: float = float(u.interval)
@@ -1207,9 +1260,13 @@ func _step_combat(dt: float) -> void:
 				eff_range *= 1.18
 				eff_interval /= 1.12
 
-		if u.team == "ally" and u.order == "guard" and not u.is_leader and u.pos.distance_to(leader_pos) > 130.0:
+		if u.team == "ally" and not u.is_leader and _battle_order == "hold" and u.pos.distance_to(u.get("order_anchor", u.pos)) > 45.0:
+			_move_unit(u, u.get("order_anchor", u.pos), float(u.speed) * dt)
+		elif u.team == "ally" and not u.is_leader and _battle_order == "follow" and u.pos.distance_to(leader_pos) > 130.0:
+			_move_unit(u, leader_pos, float(u.speed) * dt)
+		elif u.team == "ally" and u.is_leader and u.order == "guard" and not u.is_leader and u.pos.distance_to(leader_pos) > 130.0:
 			_move_unit(u, leader_pos + Vector2(randf_range(-40, 40), randf_range(-40, 40)), float(u.speed) * dt)
-		elif u.team == "ally" and u.stance == "volley" and (u.role == "sword" or u.role == "talisman") and best_d < 75.0 and u.pos.x > 90.0:
+		elif u.team == "ally" and u.is_leader and u.stance == "volley" and (u.role == "sword" or u.role == "talisman") and best_d < 75.0 and u.pos.x > 90.0:
 			var away_dir: Vector2 = (u.pos - best_t.pos).normalized()
 			_move_unit(u, u.pos + away_dir * 60.0, float(u.speed) * 0.9 * dt)
 			if u.cooldown <= 0.0 and best_d <= eff_range:
@@ -1222,11 +1279,13 @@ func _step_combat(dt: float) -> void:
 				u.cooldown = eff_interval
 				u.attack_anim = 0.2
 				_perform_attack(u, best_t, targets)
-		elif u.stance == "hold" and u.team == "ally":
+		elif u.team == "ally" and ((not u.is_leader and (_battle_order == "hold" or (_battle_order == "follow" and best_t.pos.distance_to(leader_pos) > 160.0))) or (u.is_leader and u.stance == "hold")):
 			pass
 		else:
 			var spd: float = float(u.speed)
 			if u.team == "ally":
+				if not u.is_leader and _battle_order == "charge":
+					spd *= 1.22
 				if _ally_heart >= 80.0:
 					spd *= 1.08
 				if u.order == "rush":
@@ -1274,10 +1333,14 @@ func _perform_attack(u: Dictionary, target: Dictionary, targets: Array[Dictionar
 	var bty := GameState.get_active_beauty_bonuses()
 	var res := GameState.get_build_resonances()
 	var tb := GameState.get_tower_bonuses()
-	var tower_mod := str(_enemy_group.get("tower_mod", ""))
+	var tower_mod = str(_enemy_group.get("tower_mod", ""))
 	if u.team == "ally":
+		if not u.is_leader and _battle_order == "charge":
+			dmg *= 1.12
+		elif not u.is_leader and _battle_order == "focus_boss":
+			dmg *= 1.15
 		_mana = minf(100.0, _mana + 1.5)
-		var tomb_lv := int(GameState.sect_halls.get("sword_tomb", 1))
+		var tomb_lv = int(GameState.sect_halls.get("sword_tomb", 1))
 		dmg *= 1.0 + float(tomb_lv - 1) * 0.06
 		if u.role == "sword" or u.is_leader:
 			dmg *= 1.0 + float(GameState.spell_levels.get("sword_art", 0)) * 0.10
@@ -1303,7 +1366,7 @@ func _perform_attack(u: Dictionary, target: Dictionary, targets: Array[Dictionar
 		is_flank = true
 		dmg *= 1.32
 
-	var crit_chance := 0.15 + float(dh.crit_bonus) + float(GameState.spirit_root.get("crit_bonus", 0.0)) + float(bty.get("crit_bonus", 0.0)) + float(res.get("crit_bonus", 0.0)) + float(tb.get("crit_pair", 0.0))
+	var crit_chance = 0.15 + float(dh.crit_bonus) + float(GameState.spirit_root.get("crit_bonus", 0.0)) + float(bty.get("crit_bonus", 0.0)) + float(res.get("crit_bonus", 0.0)) + float(tb.get("crit_pair", 0.0))
 	crit_chance += float(u.get("personal_crit", 0.0))
 	if u.team == "ally" and (u.role == "sword" or u.is_leader):
 		crit_chance += float(GameState.spell_levels.get("sword_crit", 0)) * 0.07
@@ -1313,7 +1376,7 @@ func _perform_attack(u: Dictionary, target: Dictionary, targets: Array[Dictionar
 		crit_chance += 0.12
 	var is_crit := (randf() < crit_chance) or is_flank
 	if is_crit and not is_flank:
-		var crit_mult := 1.5 + float(GameState.spell_levels.get("sword_crit", 0)) * 0.18 + (0.35 if float(tb.get("crit_pair", 0.0)) > 0.0 else 0.0)
+		var crit_mult = 1.5 + float(GameState.spell_levels.get("sword_crit", 0)) * 0.18 + (0.35 if float(tb.get("crit_pair", 0.0)) > 0.0 else 0.0)
 		dmg *= crit_mult
 	if u.team == "ally" and u.role == "talisman" and int(GameState.spell_levels.get("burn_curse", 0)) > 0:
 		target["burn_stacks"] = mini(3, int(target.get("burn_stacks", 0)) + 1)
@@ -1339,7 +1402,7 @@ func _perform_attack(u: Dictionary, target: Dictionary, targets: Array[Dictionar
 		_spawn_burst(target.pos, Color("#f27e4b"), 7, 55.0)
 		for e in targets:
 			if e.id != target.id and e.alive and e.pos.distance_to(target.pos) < 55.0:
-				_apply_damage(e, dmg * 0.4, u, false, false)
+				_apply_damage(e, dmg * 0.4 / (1.15 if u.team == "ally" and not u.is_leader and _battle_order == "focus_boss" else 1.0), u, false, false)
 
 func _spawn_burst(pos: Vector2, col: Color, count: int, spd: float) -> void:
 	for i in range(count):
@@ -1363,15 +1426,17 @@ func _apply_damage(target: Dictionary, raw_dmg: float, source: Variant, is_crit:
 	var mit := def_val / (def_val + 40.0)
 	var dmg := maxf(2.0, raw_dmg * (1.0 - mit))
 	if target.team == "ally":
+		if not target.is_leader and _battle_order == "hold":
+			dmg *= 0.75
 		if _active_array == "xuangui":
 			dmg *= 0.82
 		if GameState.spirit_root.id == "earth":
 			dmg *= 0.94
 		if _canvas.shield_aura_time > 0.0:
-			var red := 0.30 + float(GameState.spell_levels.get("turtle_array", 0)) * 0.06
+			var red = 0.30 + float(GameState.spell_levels.get("turtle_array", 0)) * 0.06
 			dmg *= (1.0 - minf(0.55, red))
 	else:
-		var burn_lv := int(GameState.spell_levels.get("burn_curse", 0))
+		var burn_lv = int(GameState.spell_levels.get("burn_curse", 0))
 		if int(target.get("burn_stacks", 0)) > 0 and burn_lv > 0:
 			dmg *= (1.0 + float(burn_lv) * 0.12)
 
@@ -1386,7 +1451,7 @@ func _apply_damage(target: Dictionary, raw_dmg: float, source: Variant, is_crit:
 		target["shield_hit_flash"] = 0.18
 	target.hp -= int(rem_dmg)
 	if target.team == "ally" and source != null and source.alive:
-		var th_v := float(GameState.get_tower_bonuses().get("thorns", 0.0))
+		var th_v = float(GameState.get_tower_bonuses().get("thorns", 0.0))
 		if th_v > 0.0:
 			source.hp = maxi(1, int(source.hp) - int(dmg * th_v))
 	target.hit_flash = 0.12
@@ -1406,7 +1471,7 @@ func _apply_damage(target: Dictionary, raw_dmg: float, source: Variant, is_crit:
 		target.knock = push
 		if source.team == "ally" and _ally_stats_dmg.has(source.unit_id):
 			_ally_stats_dmg[source.unit_id].dmg += int(dmg)
-			var rid := str(source.get("roster_id", ""))
+			var rid = str(source.get("roster_id", ""))
 			if rid != "":
 				_ally_roster_dmg[rid] = int(_ally_roster_dmg.get(rid, 0)) + int(dmg)
 		elif source.team == "enemy" and _enemy_stats_dmg.has(source.unit_id):
@@ -1437,7 +1502,7 @@ func _apply_damage(target: Dictionary, raw_dmg: float, source: Variant, is_crit:
 		if target.team == "ally":
 			if not target.is_leader:
 				_ally_losses_by_uid[target.unit_id] = int(_ally_losses_by_uid.get(target.unit_id, 0)) + 1
-				var trid := str(target.get("roster_id", ""))
+				var trid = str(target.get("roster_id", ""))
 				if trid != "":
 					_lost_roster_ids.append(trid)
 			_ally_heart = maxf(0.0, _ally_heart - 4.0)
@@ -1445,7 +1510,7 @@ func _apply_damage(target: Dictionary, raw_dmg: float, source: Variant, is_crit:
 				_ally_stats_dmg[target.unit_id].losses += 1
 		else:
 			_enemy_kills += 1
-			var km := 8.0 + float(GameState.get_tower_bonuses().get("kill_mana", 0.0)) + (4.0 if str(_enemy_group.get("tower_mod", "")) == "blood_mist" else 0.0)
+			var km = 8.0 + float(GameState.get_tower_bonuses().get("kill_mana", 0.0)) + (4.0 if str(_enemy_group.get("tower_mod", "")) == "blood_mist" else 0.0)
 			_mana = minf(100.0, _mana + km)
 			if is_flank:
 				_flank_kills += 1
@@ -1561,6 +1626,46 @@ func _show_summary_modal(won: bool, rewards: Dictionary) -> void:
 	) % [rewards.qi, rewards.squad_xp, rewards.rep, _flank_kills, rewards.kills, rewards.dead, rewards.rescued,
 		("、".join(loot_names) if not loot_names.is_empty() else "无")]
 	info.add_child(ilbl)
+
+
+	var captives: Array = rewards.get("captives", [])
+	if won and not captives.is_empty():
+		var captive_scroll := ScrollContainer.new()
+		captive_scroll.custom_minimum_size.y = 110
+		captive_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		v.add_child(captive_scroll)
+		var captive_list := VBoxContainer.new()
+		captive_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		captive_scroll.add_child(captive_list)
+		var captive_title := Label.new()
+		captive_title.text = "战俘处置"
+		captive_list.add_child(captive_title)
+		for entry in captives:
+			if not entry is Dictionary:
+				continue
+			var cap: Dictionary = entry
+			var card := HBoxContainer.new()
+			captive_list.add_child(card)
+			var detail := Label.new()
+			detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			detail.text = "%s  %s / %s  赎金估值 %s" % [str(cap.get("name", "未知")), str(cap.get("tier", cap.get("rank", "未知"))), str(cap.get("origin", "未知")), str(cap.get("ransom", cap.get("ransom_value", "未知")))]
+			card.add_child(detail)
+			var status := Label.new()
+			status.text = "待处置" if GameState.has_method("resolve_battle_captive") else "处置功能暂不可用"
+			card.add_child(status)
+			var buttons: Array[Button] = []
+			for choice in [["劝降入宗", "recruit"], ["押送索赎", "ransom"], ["放归积德", "release"]]:
+				var button := Button.new()
+				button.text = choice[0]
+				button.disabled = not GameState.has_method("resolve_battle_captive")
+				card.add_child(button)
+				buttons.append(button)
+				button.pressed.connect(func():
+					for item in buttons:
+						item.disabled = true
+					var result: Variant = GameState.call("resolve_battle_captive", cap, choice[1])
+					status.text = str(result) if result is String and not result.is_empty() else "已处置：" + str(choice[0])
+				)
 
 	var cols := HBoxContainer.new()
 	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL

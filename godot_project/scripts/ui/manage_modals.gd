@@ -433,7 +433,7 @@ func _render_spells() -> void:
 
 	var next_r: Dictionary = GameState.REALMS[mini(GameState.realm_idx + 1, GameState.REALMS.size() - 1)]
 	var is_max_r := (GameState.realm_idx >= GameState.REALMS.size() - 1)
-	var next_gain_str := "已至绝巅" if is_max_r else "破境至%s：气血+%d 攻击+%d 防御+%d 悟道点+2" % [
+	var next_gain_str = "已至绝巅" if is_max_r else "破境至%s：气血+%d 攻击+%d 防御+%d 悟道点+2" % [
 		next_r.name, int(next_r.hp) - int(realm.hp), int(next_r.atk) - int(realm.atk), int(next_r.def) - int(realm.def)
 	]
 
@@ -520,7 +520,7 @@ func _render_spells() -> void:
 			var req_pts: int = int(s.get("req_path_pts", 0))
 			var unlocked: bool = (p_pts >= req_pts)
 			var b := Button.new()
-			var lock_txt := "" if unlocked else (" [需%d]" % req_pts)
+			var lock_txt = "" if unlocked else (" [需%d]" % req_pts)
 			b.text = "%s\n%d/%d重%s" % [s.name, lv_cur, int(s.max_lv), lock_txt]
 			b.icon = PixelArtGen.get_icon_texture(s.icon)
 			b.clip_text = true
@@ -567,7 +567,7 @@ func _render_spells() -> void:
 	dhbox.add_theme_constant_override("separation", 12)
 	det_p.add_child(dhbox)
 
-	var s_def := GameState.SPELL_DEFS[0]
+	var s_def = GameState.SPELL_DEFS[0]
 	for s in GameState.SPELL_DEFS:
 		if s.id == _selected_spell:
 			s_def = s
@@ -634,8 +634,8 @@ func _open_tribulation_modal() -> void:
 			pill_cnt = int(en.count)
 			break
 
-	var use_pill := [pill_cnt > 0]
-	var sel_tier := ["human"]
+	var use_pill = [pill_cnt > 0]
+	var sel_tier = ["human"]
 	var tier_row := HBoxContainer.new()
 	tier_row.add_theme_constant_override("separation", 10)
 	tier_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -646,15 +646,15 @@ func _open_tribulation_modal() -> void:
 	var pill_btn := Button.new()
 
 	var refresh_trib := func() -> void:
-		var opts := GameState.get_tribulation_options(bool(use_pill[0]))
+		var opts = GameState.get_tribulation_options(bool(use_pill[0]))
 		for opt in opts:
 			var tid: String = str(opt.id)
 			if tier_btns.has(tid):
 				var tb: Button = tier_btns[tid]
 				InkTheme.apply_button_variant(tb, "gold" if sel_tier[0] == tid else "default")
-				var cost_s := "灵石 %d  残页 %d" % [int(opt.stones), int(opt.pages)] if int(opt.stones) > 0 else "无额外耗材"
+				var cost_s = "灵石 %d  残页 %d" % [int(opt.stones), int(opt.pages)] if int(opt.stones) > 0 else "无额外耗材"
 				tb.text = "%s\n成功率 %d%%\n%s\n%s" % [opt.name, int(opt.rate), cost_s, opt.bonus_desc]
-		var cur_rate := GameState.get_tribulation_rate(bool(use_pill[0]), str(sel_tier[0]))
+		var cur_rate = GameState.get_tribulation_rate(bool(use_pill[0]), str(sel_tier[0]))
 		var lose_qi := GameState.cultivation_qi - int(float(GameState.cultivation_qi) * 0.55)
 		detail_lbl.text = (
 			"当前选中成功率：%d%%（含劫火保底 +%d%%  灵石 %d  悟道残页 %d）\n"
@@ -733,7 +733,7 @@ func _open_tribulation_modal() -> void:
 	InkTheme.bind_button_juice(go_b)
 	go_b.pressed.connect(func():
 		AudioMgr.play_sfx("tribulation_thunder", -3.0, 0.03)
-		var res := GameState.attempt_tribulation(str(sel_tier[0]), bool(use_pill[0]))
+		var res = GameState.attempt_tribulation(str(sel_tier[0]), bool(use_pill[0]))
 		if bool(res.ok):
 			AudioMgr.play_sfx("level_up", -4.0, 0.02)
 		_feedback_lbl.text = str(res.msg)
@@ -764,6 +764,35 @@ func _render_sect() -> void:
 	stat_tag.text = "%s  全宗战力 %d  威望 %d" % [sr.name, GameState.estimate_player_power(), GameState.sect_prestige]
 	stat_tag.add_theme_color_override("font_color", InkTheme.JADE_LIGHT)
 	mode_row.add_child(stat_tag)
+
+
+	var diplomacy := VBoxContainer.new()
+	_body.add_child(diplomacy)
+	var diplomacy_title := Label.new()
+	diplomacy_title.text = "九州势力外交"
+	diplomacy.add_child(diplomacy_title)
+	var constants: Dictionary = GameState.get_script().get_script_constant_map()
+	var factions: Variant = constants.get("FACTIONS", [])
+	var relations: Variant = GameState.get("faction_relations")
+	if not (factions is Array or factions is Dictionary) or factions.is_empty() or not relations is Dictionary:
+		var unavailable := Label.new()
+		unavailable.text = "外交信息暂不可用"
+		diplomacy.add_child(unavailable)
+	else:
+		for faction in factions:
+			var data: Variant = factions[faction] if factions is Dictionary else faction
+			var id: String = str(data.get("id", faction)) if data is Dictionary else str(faction)
+			var faction_name: String = str(data.get("name", id)) if data is Dictionary else str(data)
+			var relation: int = int(relations.get(id, 0))
+			var tier: String = str(GameState.call("get_faction_tier_text", id)) if GameState.has_method("get_faction_tier_text") else "中立"
+			var hint: String = "敌对势力" if relation <= -15 else "友好往来"
+			if data is Dictionary and str(data.get("loc_id", "")) != "":
+				var loc_id: String = str(data.get("loc_id", ""))
+				var b_mult: float = float(GameState.call("get_trade_price_multiplier_by_faction", loc_id, true)) if GameState.has_method("get_trade_price_multiplier_by_faction") else 1.0
+				hint = "跑商买价系数 %.2fx" % b_mult
+			var faction_label := Label.new()
+			faction_label.text = "%s  关系 %d  %s  %s" % [faction_name, relation, tier, hint]
+			diplomacy.add_child(faction_label)
 
 	if _sect_sub_mode == "tree":
 		_render_sect_tree()
@@ -873,9 +902,9 @@ func _render_sect() -> void:
 		var tdef: Dictionary = GameState.get_talent_def(str(rd.get("talent_id", "blue")))
 		var tcol := Color(str(tdef.color_hex))
 		var udef: Dictionary = GameState.UNIT_DEFS.get(str(rd.unit_id), GameState.UNIT_DEFS["outer_disciple"])
-		var r_idx := clampi(int(rd.get("realm_idx", 0)), 0, GameState.REALMS.size() - 1)
-		var r_name := str(GameState.REALMS[r_idx].name)
-		var req_qi := int(GameState.REALMS[r_idx].req_qi)
+		var r_idx = clampi(int(rd.get("realm_idx", 0)), 0, GameState.REALMS.size() - 1)
+		var r_name = str(GameState.REALMS[r_idx].name)
+		var req_qi = int(GameState.REALMS[r_idx].req_qi)
 		var is_sel := (_selected_roster_id == rid)
 
 		var rcard := PanelContainer.new()
@@ -912,7 +941,7 @@ func _render_sect() -> void:
 		if bool(rd.get("wounded", false)):
 			th.add_child(InkTheme.make_badge("重伤", InkTheme.CINNABAR, InkTheme.PAPER))
 
-		var sub_bb := "境界 [color=#efe6d5]%s[/color]  |  功勋 [color=#f2c96b]%d[/color]  |  修为 [color=#6eb5a0]%d/%d[/color]\n寿限 [color=#c2b59d]%d/%d岁[/color]" % [
+		var sub_bb = "境界 [color=#efe6d5]%s[/color]  |  功勋 [color=#f2c96b]%d[/color]  |  修为 [color=#6eb5a0]%d/%d[/color]\n寿限 [color=#c2b59d]%d/%d岁[/color]" % [
 			r_name, int(rd.get("merit", 0)), int(rd.get("qi", 0)), req_qi, int(rd.get("age", 18)), int(rd.get("lifespan", 120))
 		]
 		mid_v.add_child(InkTheme.make_rich(sub_bb, 12))
@@ -952,10 +981,10 @@ func _render_sect() -> void:
 	var stdef: Dictionary = GameState.get_talent_def(str(sel_d.get("talent_id", "blue")))
 	var stcol := Color(str(stdef.color_hex))
 	var sudef: Dictionary = GameState.UNIT_DEFS.get(str(sel_d.unit_id), GameState.UNIT_DEFS["outer_disciple"])
-	var sr_idx := clampi(int(sel_d.get("realm_idx", 0)), 0, GameState.REALMS.size() - 1)
-	var sr_name := str(GameState.REALMS[sr_idx].name)
-	var sreq_qi := int(GameState.REALMS[sr_idx].req_qi)
-	var smerit := int(sel_d.get("merit", 0))
+	var sr_idx = clampi(int(sel_d.get("realm_idx", 0)), 0, GameState.REALMS.size() - 1)
+	var sr_name = str(GameState.REALMS[sr_idx].name)
+	var sreq_qi = int(GameState.REALMS[sr_idx].req_qi)
+	var smerit = int(sel_d.get("merit", 0))
 	var cur_uid := str(sel_d.unit_id)
 
 	var hero_c := PanelContainer.new()
@@ -1057,7 +1086,7 @@ func _render_sect() -> void:
 	sv.add_child(qi_bar)
 
 	# 突破境界（需个人修为满 + 30 功勋）
-	var can_bt := (sr_idx < GameState.REALMS.size() - 1 and int(sel_d.get("qi", 0)) >= sreq_qi and smerit >= 30)
+	var can_bt = (sr_idx < GameState.REALMS.size() - 1 and int(sel_d.get("qi", 0)) >= sreq_qi and smerit >= 30)
 	var bt_btn := Button.new()
 	bt_btn.text = "已至化神圆满" if sr_idx >= GameState.REALMS.size() - 1 else "凭功勋突破境界（需修为 %d + 30 功勋）" % sreq_qi
 	bt_btn.custom_minimum_size = Vector2(0, 42)
@@ -1072,7 +1101,7 @@ func _render_sect() -> void:
 
 	# 外门升为内门（需紫品及以上 + 80 功勋）
 	if not inner:
-		var can_in_tier := (str(sel_d.get("talent_id", "blue")) in ["purple", "gold", "red"])
+		var can_in_tier = (str(sel_d.get("talent_id", "blue")) in ["purple", "gold", "red"])
 		var in_hdr := InkTheme.make_rich(
 			"[b][color=#e4be73]晋升内门[/color][/b]（需紫品及以上天资 + [color=#f2c96b]80 功勋[/color]）：" if can_in_tier else "[color=#6eb5ff]蓝品凡骨暂不可直入内门，需紫品及以上天资方能晋升[/color]", 13
 		)
@@ -1244,10 +1273,10 @@ func _render_sect_tree() -> void:
 					continue
 				var p2: Vector2 = nodes_pos[to_id] + Vector2(95, 56)
 				if from_id == "inner_elder" and to_id == "ancestor":
-					var p_mid1 := Vector2(nodes_pos["inner_elder"].x + 190, nodes_pos["inner_elder"].y + 28)
-					var p_mid2 := Vector2(nodes_pos["inner_elder"].x + 225, nodes_pos["inner_elder"].y + 28)
-					var p_mid3 := Vector2(nodes_pos["inner_elder"].x + 225, nodes_pos["ancestor"].y + 28)
-					var p_end := Vector2(nodes_pos["ancestor"].x + 190, nodes_pos["ancestor"].y + 28)
+					var p_mid1 = Vector2(nodes_pos["inner_elder"].x + 190, nodes_pos["inner_elder"].y + 28)
+					var p_mid2 = Vector2(nodes_pos["inner_elder"].x + 225, nodes_pos["inner_elder"].y + 28)
+					var p_mid3 = Vector2(nodes_pos["inner_elder"].x + 225, nodes_pos["ancestor"].y + 28)
+					var p_end = Vector2(nodes_pos["ancestor"].x + 190, nodes_pos["ancestor"].y + 28)
 					line_layer.draw_polyline(PackedVector2Array([p_mid1, p_mid2, p_mid3, p_end]), InkTheme.GOLD, 2.2)
 				else:
 					line_layer.draw_line(p1, p2, InkTheme.GOLD, 2.2)
@@ -1326,7 +1355,7 @@ func _render_quests() -> void:
 	txt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	txt.add_theme_color_override("font_color", InkTheme.INK_DARK)
 	txt.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0))
-	var out_lines := ["【九州传闻】"]
+	var out_lines = ["【九州传闻】"]
 	for r in GameState.rumors:
 		out_lines.append("[传闻] " + r)
 	out_lines.append("\n【修行纪事】")
@@ -1432,7 +1461,7 @@ func _render_sect_lineage() -> void:
 	canvas.draw.connect(func():
 		for d in GameState.lineage_disciples:
 			var did := str(d.id)
-			var mid := str(d.get("master_id", "leader"))
+			var mid = str(d.get("master_id", "leader"))
 			if pos_map.has(did) and pos_map.has(mid):
 				canvas.draw_line(pos_map[mid], pos_map[did], InkTheme.GOLD, 2.0)
 	)
@@ -1446,7 +1475,7 @@ func _render_sect_lineage() -> void:
 
 	for d in GameState.lineage_disciples:
 		var did := str(d.id)
-		var rname := str(GameState.REALMS[clampi(int(d.realm_idx), 0, GameState.REALMS.size() - 1)].name)
+		var rname = str(GameState.REALMS[clampi(int(d.realm_idx), 0, GameState.REALMS.size() - 1)].name)
 		var db := Button.new()
 		db.text = "%s\n%s" % [d.name, rname]
 		db.size = Vector2(118, 48)
@@ -1476,8 +1505,8 @@ func _render_sect_lineage() -> void:
 	det_p.add_child(dv)
 
 	if not sel_d.is_empty():
-		var r_idx := int(sel_d.get("realm_idx", 0))
-		var rname := str(GameState.REALMS[r_idx].name)
+		var r_idx = int(sel_d.get("realm_idx", 0))
+		var rname = str(GameState.REALMS[r_idx].name)
 		var root_nm := "天灵根"
 		for sr_item in GameState.SPIRIT_ROOTS:
 			if sr_item.id == str(sel_d.root_id):
@@ -1490,8 +1519,8 @@ func _render_sect_lineage() -> void:
 				tr_name = str(tr.name)
 				tr_desc = str(tr.desc)
 				break
-		var stone_c := 65 + r_idx * 45
-		var qi_c := 35 + r_idx * 25
+		var stone_c: int = 65 + int(r_idx) * 45
+		var qi_c: int = 35 + int(r_idx) * 25
 		var dlbl := Label.new()
 		dlbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		dlbl.add_theme_font_size_override("font_size", 13)
@@ -1605,18 +1634,18 @@ func _render_beauty() -> void:
 	lv.add_theme_constant_override("separation", 8)
 	left.add_child(lv)
 
-	var sel_b := GameState.BEAUTY_DEFS[0]
+	var sel_b = GameState.BEAUTY_DEFS[0]
 	for b in GameState.BEAUTY_DEFS:
 		var bid := str(b.id)
 		var bst := GameState.get_beauty_state(bid)
-		var unlocked := bool(bst.get("unlocked", false))
-		var met := bool(bst.get("met", false))
-		var bonded := bool(bst.get("bonded_story_done", false))
+		var unlocked = bool(bst.get("unlocked", false))
+		var met = bool(bst.get("met", false))
+		var bonded = bool(bst.get("bonded_story_done", false))
 		var is_act := (GameState.active_beauty_id == bid and unlocked)
 		if bid == _selected_beauty:
 			sel_b = b
 		var btn := Button.new()
-		var tag := "主护道" if is_act else (GameState.get_beauty_stage(int(bst.get("affinity", 0))) if unlocked else ("已相识" if met else "未相识"))
+		var tag = "主护道" if is_act else (GameState.get_beauty_stage(int(bst.get("affinity", 0))) if unlocked else ("已相识" if met else "未相识"))
 		if bonded and not is_act:
 			tag += " 盛装"
 		btn.text = "%s  %s\n%s" % [b.name, tag, b.title]
@@ -1639,10 +1668,10 @@ func _render_beauty() -> void:
 	mid.add_child(mv)
 
 	var sbst := GameState.get_beauty_state(str(sel_b.id))
-	var s_met := bool(sbst.get("met", false))
-	var s_unlocked := bool(sbst.get("unlocked", false))
-	var s_bonded := bool(sbst.get("bonded_story_done", false))
-	var aff := int(sbst.get("affinity", 0))
+	var s_met = bool(sbst.get("met", false))
+	var s_unlocked = bool(sbst.get("unlocked", false))
+	var s_bonded = bool(sbst.get("bonded_story_done", false))
+	var aff = int(sbst.get("affinity", 0))
 
 	var port := TextureRect.new()
 	port.custom_minimum_size = Vector2(196, 196)
@@ -1820,7 +1849,7 @@ func _render_beauty() -> void:
 		row3.add_child(st_btn)
 
 		var bond_btn := Button.new()
-		var bond_id := str(sel_b.get("bond_story_id", "story_bond_su_qingli"))
+		var bond_id = str(sel_b.get("bond_story_id", "story_bond_su_qingli"))
 		bond_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		bond_btn.custom_minimum_size = Vector2(0, 38)
 		if s_bonded:

@@ -393,6 +393,15 @@ const TRADE_LOCATIONS: Dictionary = {
 	"luoxia_vein": {"name": "落霞灵脉", "specialty": "crimson_ore", "scarce": "jade_honey"},
 	"frost_city": {"name": "霜华仙城", "specialty": "frost_silk", "scarce": "crimson_ore"}
 }
+const FACTIONS: Dictionary = {
+	"qingyun_guild": {"name": "青云商会", "loc_id": "qingyun_market", "init": 15},
+	"frost_pavilion": {"name": "霜华剑阁", "loc_id": "frost_city", "init": 5},
+	"chiyang_sect": {"name": "赤阳宗", "loc_id": "", "init": -25},
+	"blood_sect": {"name": "血煞门", "loc_id": "", "init": -45}
+}
+var faction_relations: Dictionary = {}
+var win_streak: int = 0
+
 const TRADE_GOODS: Array = ["cloud_tea", "crimson_ore", "jade_honey", "frost_silk"]
 var trade_stocks: Dictionary = {}
 var trade_price_factors: Dictionary = {}
@@ -468,6 +477,8 @@ var world_wave: int = 1
 var settlements: Array[Dictionary] = []
 var world_enemies: Array[Dictionary] = []
 var bounties: Array[Dictionary] = []
+var world_caravans: Array = []
+var vein_raid_event: Dictionary = {}
 var tutorial_done: bool = false
 var rumors: Array[String] = []
 var controlled_veins: Dictionary = {} # vein_id -> {claimed: bool, stored_stones: int, stored_qi: int}
@@ -498,6 +509,10 @@ func _ready() -> void:
 	new_game_defaults()
 
 func new_game_defaults() -> void:
+	faction_relations = {}
+	for fid in FACTIONS:
+		faction_relations[fid] = int(FACTIONS[fid]["init"])
+	win_streak = 0
 	trade_count = 0
 	claimed_goal_ids = []
 	promoted_inner_count = 0
@@ -595,6 +610,9 @@ func new_game_defaults() -> void:
 	chronicle = ["[启程] 身怀%s踏出%s，立志重兴浮云宗山门。" % [spirit_root.name, destiny.origin]]
 
 	_init_world()
+	init_world_caravans()
+	vein_raid_event = {}
+	_rotate_daily_bounties()
 	state_changed.emit()
 
 func _init_world() -> void:
@@ -775,7 +793,7 @@ func reset_beauty_dual_cooldown(bid: String) -> String:
 func get_tribulation_options(use_trib_pill: bool = false) -> Array[Dictionary]:
 	var base := 62
 	var dh_bonus := 8 if dao_heart >= 80 else (0 if dao_heart >= 40 else -10)
-	var array_bonus := (int(sect_halls.get("spirit_array", 1)) - 1) * 5
+	var array_bonus: int = (int(sect_halls.get("spirit_array", 1)) - 1) * 5
 	var ref_sum := 0
 	for k in artifact_refine:
 		ref_sum += int(artifact_refine[k])
@@ -908,8 +926,8 @@ func get_leader_combat_stats() -> Dictionary:
 			atk_f += float(d.atk) * ref_mult
 			def_v += int(round(float(d.def) * ref_mult))
 			hp_f += float(d.hp) * ref_mult
-	var atk_pct := float(spirit_root.get("atk_pct", 0.0)) + float(lin.get("atk_pct", 0.0)) + float(bty.get("atk_pct", 0.0)) + float(res.get("atk_pct", 0.0))
-	var hp_pct := float(spirit_root.get("hp_pct", 0.0)) + float(lin.get("hp_pct", 0.0)) + float(bty.get("hp_pct", 0.0)) + float(res.get("hp_pct", 0.0))
+	var atk_pct: float = float(spirit_root.get("atk_pct", 0.0)) + float(lin.get("atk_pct", 0.0)) + float(bty.get("atk_pct", 0.0)) + float(res.get("atk_pct", 0.0))
+	var hp_pct: float = float(spirit_root.get("hp_pct", 0.0)) + float(lin.get("hp_pct", 0.0)) + float(bty.get("hp_pct", 0.0)) + float(res.get("hp_pct", 0.0))
 	atk_f *= (1.0 + atk_pct) * float(dh.stat_mult)
 	hp_f *= (1.0 + hp_pct)
 	def_v = int(round(float(def_v) * float(dh.stat_mult)))
@@ -969,7 +987,7 @@ func upgrade_sect_hall(hall_id: String) -> String:
 func get_alchemy_stone_cost(base_cost: int) -> int:
 	var lv: int = int(sect_halls.get("alchemy_pavilion", 1))
 	var lin: Dictionary = get_lineage_bonuses()
-	var mult := 1.0 - float(lv - 1) * 0.15 - float(lin.get("alchemy_disc", 0.0))
+	var mult: float = 1.0 - float(lv - 1) * 0.15 - float(lin.get("alchemy_disc", 0.0))
 	return maxi(10, int(round(float(base_cost) * mult)))
 
 func craft_alchemy(recipe_id: String) -> String:
@@ -1015,8 +1033,8 @@ func claim_vein(vein_id: String) -> String:
 		chronicle.append("[灵脉] 于落霞灵脉布下护脉符阵，每日自动聚灵产出灵石与修为。")
 		state_changed.emit()
 		return "护脉符阵落成！已初步汲取灵石 +90、修为 +35！"
-	var gs := int(v.get("stored_stones", 0))
-	var gq := int(v.get("stored_qi", 0))
+	var gs: int = int(v.get("stored_stones", 0))
+	var gq: int = int(v.get("stored_qi", 0))
 	if gs <= 0 and gq <= 0:
 		return "灵脉正在缓慢聚灵中，请改日再来收取。"
 	spirit_stones += gs
@@ -1124,7 +1142,7 @@ func _make_roster_disciple(unit_id: String, d_name: String = "", talent_id: Stri
 	var tr_n := trait_name
 	if tr_n == "":
 		tr_n = str(DISCIPLE_TRAITS[randi() % DISCIPLE_TRAITS.size()].name)
-	var tier_val := int(UNIT_DEFS.get(unit_id, {}).get("tier", 1))
+	var tier_val: int = int(UNIT_DEFS.get(unit_id, {}).get("tier", 1))
 	var init_realm := clampi(tier_val - 1, 0, REALMS.size() - 1)
 	return _normalize_roster_disciple({
 		"id": rid,
@@ -1150,7 +1168,7 @@ func sync_squads_from_roster() -> void:
 	var counts: Dictionary = {}
 	var wounds: Dictionary = {}
 	for d in sect_roster:
-		var uid := str(d.get("unit_id", "outer_disciple"))
+		var uid: String = str(d.get("unit_id", "outer_disciple"))
 		if bool(d.get("wounded", false)):
 			wounds[uid] = int(wounds.get(uid, 0)) + 1
 		else:
@@ -1429,10 +1447,24 @@ func heal_wounded(heal_count: int = 99) -> int:
 
 func gain_battle_rewards(won: bool, enemy_group: Dictionary, ally_losses_by_uid: Dictionary, kills: int, ally_roster_dmg: Dictionary = {}, lost_roster_ids: Array = []) -> Dictionary:
 	last_battle_won = won
+	win_streak = win_streak + 1 if won else 0
+	var captives: Array = []
+	var enemy_fid: String = str(enemy_group.get("faction_id", ""))
+	var enemy_name: String = str(enemy_group.get("name", ""))
+	if enemy_fid not in ["chiyang_sect", "blood_sect"]:
+		enemy_fid = "chiyang_sect" if "赤阳宗" in enemy_name else ("blood_sect" if "血煞门" in enemy_name else "")
+	if won and kills > 0:
+		if enemy_fid != "":
+			change_faction_relation(enemy_fid, -5, "击败敌宗")
+			change_faction_relation("qingyun_guild", 3, "除敌扬名")
+			sect_prestige += 5
+		for i in range(randi_range(1, 2)):
+			var prisoner: Dictionary = _make_roster_disciple("outer_disciple")
+			captives.append({"id": str(prisoner.id), "name": str(prisoner.name), "quality": str(prisoner.get("talent_id", "blue")), "role": "outer_disciple", "ransom_stones": 100, "faction_id": enemy_fid})
 	var bty: Dictionary = get_active_beauty_bonuses()
 	var lin: Dictionary = get_lineage_bonuses()
 	var is_tower: bool = bool(enemy_group.get("is_tower", false))
-	var rescue_rate := 0.28 + float(destiny.get("heal_bonus", 0.0)) + float(spirit_root.get("heal_bonus", 0.0)) + float(spell_levels.get("immortal_body", 0)) * 0.10 + float(bty.get("heal_bonus", 0.0))
+	var rescue_rate: float = 0.28 + float(destiny.get("heal_bonus", 0.0)) + float(spirit_root.get("heal_bonus", 0.0)) + float(spell_levels.get("immortal_body", 0)) * 0.10 + float(bty.get("heal_bonus", 0.0))
 	if is_tower:
 		rescue_rate = minf(0.95, rescue_rate + 0.45)
 	rescue_rate = clampf(rescue_rate, 0.0, 0.95)
@@ -1457,7 +1489,7 @@ func gain_battle_rewards(won: bool, enemy_group: Dictionary, ally_losses_by_uid:
 		if not lost_rid_set.is_empty():
 			for i in range(sect_roster.size() - 1, -1, -1):
 				var rd: Dictionary = sect_roster[i]
-				var rid_str := str(rd.get("id", ""))
+				var rid_str: String = str(rd.get("id", ""))
 				if str(rd.unit_id) == uid and not bool(rd.get("wounded", false)) and lost_rid_set.has(rid_str):
 					lost_rid_set.erase(rid_str)
 					if d_left > 0:
@@ -1485,9 +1517,9 @@ func gain_battle_rewards(won: bool, enemy_group: Dictionary, ally_losses_by_uid:
 						break
 	sync_squads_from_roster()
 
-	var loot_mult := 1.0 + float(destiny.get("loot_bonus", 0.0))
-	var stones := int(float(enemy_group.get("reward_stones", 150)) * loot_mult) if won else 0
-	var qi_mult := 1.0 + float(spell_levels.get("vein_master", 0)) * 0.12 + float(lin.get("qi_pct", 0.0))
+	var loot_mult: float = 1.0 + float(destiny.get("loot_bonus", 0.0))
+	var stones: int = int(float(enemy_group.get("reward_stones", 150)) * loot_mult) if won else 0
+	var qi_mult: float = 1.0 + float(spell_levels.get("vein_master", 0)) * 0.12 + float(lin.get("qi_pct", 0.0))
 	var gain_qi := int(float((55 + kills * 14) if won else 20) * qi_mult)
 	var rep := (4 if won else 0) if not is_tower else (2 if won else 0)
 	if not is_tower:
@@ -1522,7 +1554,7 @@ func gain_battle_rewards(won: bool, enemy_group: Dictionary, ally_losses_by_uid:
 		if bool(d.get("wounded", false)):
 			continue
 		var rid := str(d.id)
-		var raw_dmg := float(ally_roster_dmg.get(rid, 0))
+		var raw_dmg: float = float(ally_roster_dmg.get(rid, 0))
 		var share := (raw_dmg / active_dmg_sum) if active_dmg_sum > 0.0 else (1.0 / maxf(1.0, float(active_count)))
 		var d_qi := int(round((22.0 + float(kills) * 4.0) * (0.45 + share * 2.8)))
 		var d_merit := int(round((16.0 + (34.0 if won else 8.0)) * (0.35 + share * 3.2)))
@@ -1560,7 +1592,7 @@ func gain_battle_rewards(won: bool, enemy_group: Dictionary, ally_losses_by_uid:
 			if not active_tower_run.is_empty():
 				active_tower_run["loot_stones"] = int(active_tower_run.get("loot_stones", 0)) + stones
 				active_tower_run["loot_qi"] = int(active_tower_run.get("loot_qi", 0)) + gain_qi
-				var ntype := str(enemy_group.get("tower_node_type", "battle"))
+				var ntype: String = str(enemy_group.get("tower_node_type", "battle"))
 				if ntype in ["elite", "boss"]:
 					active_tower_run["loot_pages"] = int(active_tower_run.get("loot_pages", 0)) + 1
 				active_tower_run["pending_blessing"] = true
@@ -1571,7 +1603,7 @@ func gain_battle_rewards(won: bool, enemy_group: Dictionary, ally_losses_by_uid:
 					b.done = true
 					quests.finish_bounty = true
 			chronicle.append("[捷报] 破敌【%s】，斩敌 %d，缴获 %d 灵石，修为 +%d。" % [enemy_group.get("name", ""), kills, stones, gain_qi])
-			var eid_str := str(enemy_group.get("id", ""))
+			var eid_str: String = str(enemy_group.get("id", ""))
 			world_enemies.erase(enemy_group)
 			if eid_str != "":
 				enemy_respawns.append({"id": eid_str, "days": int(enemy_group.get("respawn_days", 2))})
@@ -1589,10 +1621,21 @@ func gain_battle_rewards(won: bool, enemy_group: Dictionary, ally_losses_by_uid:
 	return {
 		"stones": stones, "qi": gain_qi, "squad_xp": squad_xp, "rep": rep,
 		"dead": total_dead, "rescued": total_rescued, "kills": kills,
-		"loot": dropped_items, "roster_contrib": roster_contrib
+		"loot": dropped_items, "roster_contrib": roster_contrib, "captives": captives
 	}
 
 func advance_time(minutes_delta: float) -> void:
+	for caravan in world_caravans:
+		if int(caravan.get("cooldown_days", 0)) > 0:
+			continue
+		var start: Vector2 = _world_location_pos(str(caravan.get("from_loc", "")))
+		var finish: Vector2 = _world_location_pos(str(caravan.get("to_loc", "")))
+		var distance: float = maxf(start.distance_to(finish), 1.0)
+		var progress: float = clampf(float(caravan.get("progress", 0.0)) + maxf(minutes_delta, 0.0) * float(caravan.get("speed", 40.0)) / (60.0 * distance), 0.0, 1.0)
+		caravan["progress"] = progress
+		caravan["pos"] = start.lerp(finish, progress)
+		if progress >= 1.0 and not bool(caravan.get("escort_active", false)):
+			_return_caravan(caravan)
 	var prev_hour := int(day_minutes / 60)
 	day_minutes += int(minutes_delta)
 	if camping_minutes > 0.0:
@@ -1605,9 +1648,10 @@ func advance_time(minutes_delta: float) -> void:
 		day_minutes -= 24 * 60
 		day_count += 1
 		ad_daily_counts.clear()
-		for bounty in bounties:
-			if not bool(bounty.get("accepted", false)):
-				bounty["done"] = false
+		_rotate_daily_bounties()
+		for caravan in world_caravans:
+			caravan["cooldown_days"] = maxi(0, int(caravan.get("cooldown_days", 0)) - 1)
+		trigger_vein_raid_if_eligible(false)
 		_tick_daily_disciple_cultivation()
 		# 聚灵大阵每日自动产出
 		var arr_lv: int = int(sect_halls.get("spirit_array", 1))
@@ -1724,6 +1768,7 @@ func save_to_slot(slot: int) -> bool:
 		"player_name": player_name, "player_title": player_title, "player_gender": player_gender,
 		"spirit_root_id": spirit_root.id, "destiny_id": destiny.id,
 		"spirit_stones": spirit_stones, "dao_heart": dao_heart, "reputation": reputation,
+		"faction_relations": faction_relations, "win_streak": win_streak,
 		"realm_idx": realm_idx, "cultivation_qi": cultivation_qi, "skill_points": skill_points,
 		"dao_pages": dao_pages, "love_tokens": love_tokens, "sect_rank": sect_rank,
 		"sect_prestige": sect_prestige, "tower_best_floor": tower_best_floor,
@@ -1738,6 +1783,7 @@ func save_to_slot(slot: int) -> bool:
 		"inventory": inventory, "squads": squads, "sect_roster": sect_roster, "next_roster_id": _next_roster_id,
 		"world_pos": [world_pos.x, world_pos.y], "world_wave": world_wave,
 		"tutorial_done": tutorial_done, "quests": quests, "bounties": bounties, "controlled_veins": controlled_veins,
+		"world_caravans": _encode_world_caravans(), "vein_raid_event": _encode_raid_event(),
 		"sect_halls": sect_halls, "tribulation_pity": tribulation_pity,
 		"ad_daily_counts": ad_daily_counts, "ad_tribulation_boost": ad_tribulation_boost
 	}
@@ -1762,7 +1808,7 @@ func get_save_summary(slot: int) -> String:
 	if typeof(parsed) != TYPE_DICTIONARY:
 		return "玉简受损"
 	var d: Dictionary = parsed
-	var r_idx := clampi(int(d.get("realm_idx", 0)), 0, REALMS.size() - 1)
+	var r_idx: int = clampi(int(d.get("realm_idx", 0)), 0, REALMS.size() - 1)
 	return "%s %s 灵石 %d 修真历%d年%d月%d日" % [
 		str(d.get("player_name", "修士")), REALMS[r_idx].name,
 		int(d.get("spirit_stones", 0)), int(d.get("year_count", 618)),
@@ -1781,6 +1827,12 @@ func load_from_slot(slot: int) -> bool:
 		return false
 	var d: Dictionary = parsed
 	new_game_defaults()
+	var saved_relations: Variant = d.get("faction_relations", {})
+	if saved_relations is Dictionary:
+		for fid in FACTIONS:
+			if saved_relations.has(fid):
+				faction_relations[fid] = clampi(int(saved_relations[fid]), -100, 100)
+	win_streak = maxi(0, int(d.get("win_streak", 0)))
 	trade_stocks = d.get("trade_stocks", trade_stocks)
 	trade_price_factors = d.get("trade_price_factors", trade_price_factors)
 	trade_count = int(d.get("trade_count", 0))
@@ -1850,6 +1902,15 @@ func load_from_slot(slot: int) -> bool:
 	for b in d.get("bounties", []):
 		bounties.append(b)
 	controlled_veins = d.get("controlled_veins", {"luoxia_vein": {"claimed": false, "stored_stones": 0, "stored_qi": 0}})
+	init_world_caravans()
+	if d.has("world_caravans"):
+		world_caravans = d["world_caravans"]
+		for caravan in world_caravans:
+			caravan["pos"] = _decode_position(caravan.get("pos", []))
+	vein_raid_event = d.get("vein_raid_event", {})
+	if not vein_raid_event.is_empty():
+		vein_raid_event["pos"] = _decode_position(vein_raid_event.get("pos", []))
+		vein_raid_event["target_pos"] = _decode_position(vein_raid_event.get("target_pos", []))
 	sect_halls = d.get("sect_halls", {"spirit_array": 1, "alchemy_pavilion": 1, "preach_hall": 1, "sword_tomb": 1})
 	tribulation_pity = int(d.get("tribulation_pity", 0))
 	dao_pages = int(d.get("dao_pages", 2))
@@ -1918,13 +1979,13 @@ func apply_story_reward(reward: Dictionary) -> String:
 		parts.append("声望+%d" % rp)
 	if str(reward.get("item_id", "")) != "":
 		var iid := str(reward.item_id)
-		var cnt := int(reward.get("item_cnt", 1))
+		var cnt: int = int(reward.get("item_cnt", 1))
 		add_item(iid, cnt)
 		if ITEM_DEFS.has(iid):
 			parts.append("%s×%d" % [ITEM_DEFS[iid].name, cnt])
 	if str(reward.get("beauty_id", "")) != "":
 		var bid := str(reward.beauty_id)
-		var aff := int(reward.get("affinity", 20))
+		var aff: int = int(reward.get("affinity", 20))
 		var bst: Dictionary = get_beauty_state(bid)
 		beauties_state[bid] = {
 			"unlocked": bool(bst.get("unlocked", true)),
@@ -2145,29 +2206,29 @@ func can_unlock_beauty(bid: String) -> Dictionary:
 		return {"ok": false, "msg": "尚未完成初遇相识剧情任务"}
 	match str(bdef.unlock_type):
 		"power_stones":
-			var req_p := int(bdef.get("req_power", 2800))
-			var cost := int(bdef.get("unlock_cost", 160))
+			var req_p: int = int(bdef.get("req_power", 2800))
+			var cost: int = int(bdef.get("unlock_cost", 160))
 			if estimate_player_power() < req_p:
 				return {"ok": false, "msg": "全宗战力未达 %d（当前 %d）" % [req_p, estimate_player_power()]}
 			if spirit_stones < cost:
 				return {"ok": false, "msg": "灵石不足（需 %d 灵石剑礼）" % cost}
 		"alchemy_stones":
-			var req_a := int(bdef.get("req_alchemy", 2))
-			var cost := int(bdef.get("unlock_cost", 420))
+			var req_a: int = int(bdef.get("req_alchemy", 2))
+			var cost: int = int(bdef.get("unlock_cost", 420))
 			if alchemy_count < req_a:
 				return {"ok": false, "msg": "山门炼丹未满 %d 次（当前 %d 次）" % [req_a, alchemy_count]}
 			if spirit_stones < cost:
 				return {"ok": false, "msg": "灵石不足（需 %d 灵石灵礼）" % cost}
 		"tower_stones":
-			var req_f := int(bdef.get("unlock_floor", 4))
-			var cost := int(bdef.get("unlock_cost", 300))
+			var req_f: int = int(bdef.get("unlock_floor", 4))
+			var cost: int = int(bdef.get("unlock_cost", 300))
 			if tower_best_floor < req_f:
 				return {"ok": false, "msg": "镇妖古塔未通第 %d 层（当前 %d 层）" % [req_f, tower_best_floor]}
 			if spirit_stones < cost:
 				return {"ok": false, "msg": "灵石不足（需 %d 灵石）" % cost}
 		"token_realm":
-			var req_r := int(bdef.get("req_realm_idx", 3))
-			var req_t := int(bdef.get("unlock_tokens", 3))
+			var req_r: int = int(bdef.get("req_realm_idx", 3))
+			var req_t: int = int(bdef.get("unlock_tokens", 3))
 			if realm_idx < req_r:
 				return {"ok": false, "msg": "掌门境界未达【%s】" % REALMS[req_r].name}
 			if love_tokens < req_t:
@@ -2244,7 +2305,7 @@ func dual_cultivate_beauty(bid: String) -> String:
 	var today_key := year_count * 400 + month_count * 35 + day_count
 	if int(st.get("dual_day", -1)) == today_key:
 		return "今日已与仙侣共修吐纳，请待明日再行调息。"
-	var aff := int(st.get("affinity", 0))
+	var aff: int = int(st.get("affinity", 0))
 	var bonus_mult := 1.0 + minf(0.8, float(aff) / 200.0)
 	var gain_qi := int(round(55.0 * bonus_mult))
 	cultivation_qi += gain_qi
@@ -2269,7 +2330,7 @@ func get_active_beauty_bonuses() -> Dictionary:
 	var st: Dictionary = get_beauty_state(str(bdef.id))
 	if not bool(st.get("unlocked", false)):
 		return {"atk_pct": 0.0, "hp_pct": 0.0, "crit_bonus": 0.0, "mana_pct": 0.0, "spell_pct": 0.0, "heal_bonus": 0.0}
-	var aff := int(st.get("affinity", 0))
+	var aff: int = int(st.get("affinity", 0))
 	var scale := 1.0 + minf(0.6, float(aff) / 250.0)
 	var base: Dictionary = bdef.get("aura_stats", {})
 	return {
@@ -2357,7 +2418,7 @@ func start_tower_run(difficulty: String = "normal") -> Dictionary:
 	return active_tower_run
 
 func get_tower_diff_info() -> Dictionary:
-	var dk := str(active_tower_run.get("difficulty", "normal"))
+	var dk: String = str(active_tower_run.get("difficulty", "normal"))
 	if dk == "heaven":
 		return {"id": "heaven", "name": "天劫", "enemy_mult": 1.38, "loot_mult": 1.90}
 	elif dk == "spirit":
@@ -2365,11 +2426,11 @@ func get_tower_diff_info() -> Dictionary:
 	return {"id": "normal", "name": "凡劫", "enemy_mult": 1.0, "loot_mult": 1.0}
 
 func build_tower_enemy_group(floor_num: int, node_dict: Dictionary) -> Dictionary:
-	var ntype := str(node_dict.get("type", "battle"))
-	var mod_id := str(node_dict.get("mod_id", "thunder_domain"))
+	var ntype: String = str(node_dict.get("type", "battle"))
+	var mod_id: String = str(node_dict.get("mod_id", "thunder_domain"))
 	var dinfo: Dictionary = get_tower_diff_info()
 	var wscale: float = (0.82 + float(floor_num - 1) * 0.11 + pow(maxf(0.0, float(floor_num - 10)), 1.15) * 0.03 + (0.16 if ntype == "elite" else (0.24 if ntype == "boss" else 0.0))) * float(dinfo.enemy_mult)
-	var hp_debuff := 0.80 if bool(active_tower_run.get("debuff_next", false)) else 1.0
+	var hp_debuff: float = 0.80 if bool(active_tower_run.get("debuff_next", false)) else 1.0
 	if not active_tower_run.is_empty():
 		active_tower_run["debuff_next"] = false
 	var sqs: Array[Dictionary] = []
@@ -2459,11 +2520,11 @@ func finish_tower_run(victory: bool) -> Dictionary:
 		tower_best_floor = cleared
 	var tb: Dictionary = get_tower_bonuses()
 	var dinfo: Dictionary = get_tower_diff_info()
-	var loot_mult := (1.0 + float(tb.get("tower_loot_pct", 0.0))) * float(dinfo.loot_mult)
-	var stones := int(round(float(active_tower_run.get("loot_stones", 0) + cleared * 70) * loot_mult))
-	var qi := int(round(float(int(active_tower_run.get("loot_qi", 0)) + cleared * 45) * float(dinfo.loot_mult)))
-	var pages := int(active_tower_run.get("loot_pages", 0)) + (2 if victory else (1 if cleared >= 3 else 0)) + (1 if str(dinfo.id) == "heaven" and cleared >= 6 else 0)
-	var tokens := int(active_tower_run.get("loot_tokens", 0)) + (1 if cleared >= 5 else 0)
+	var loot_mult: float = (1.0 + float(tb.get("tower_loot_pct", 0.0))) * float(dinfo.loot_mult)
+	var stones: int = int(round(float(active_tower_run.get("loot_stones", 0) + cleared * 70) * loot_mult))
+	var qi: int = int(round(float(int(active_tower_run.get("loot_qi", 0)) + cleared * 45) * float(dinfo.loot_mult)))
+	var pages: int = int(active_tower_run.get("loot_pages", 0)) + (2 if victory else (1 if cleared >= 3 else 0)) + (1 if str(dinfo.id) == "heaven" and cleared >= 6 else 0)
+	var tokens: int = int(active_tower_run.get("loot_tokens", 0)) + (1 if cleared >= 5 else 0)
 	spirit_stones += stones
 	cultivation_qi += qi
 	dao_pages += pages
@@ -2500,7 +2561,7 @@ func get_tower_synergies() -> Dictionary:
 func tower_shop_buy(action_id: String) -> String:
 	if active_tower_run.is_empty():
 		return "未在古塔中"
-	var ls := int(active_tower_run.get("loot_stones", 0))
+	var ls: int = int(active_tower_run.get("loot_stones", 0))
 	if action_id == "blessing":
 		if ls < 120:
 			return "塔内暂存灵石不足（需 120）"
@@ -2544,12 +2605,12 @@ func refresh_market_prices() -> void:
 		market_prices[mid] = snappedf(randf_range(0.75, 1.45), 0.05)
 
 func get_market_sell_price(item_id: String) -> int:
-	var base := int(ITEM_DEFS.get(item_id, {}).get("price", 30))
-	var mult := float(market_prices.get(item_id, 1.0))
+	var base: int = int(ITEM_DEFS.get(item_id, {}).get("price", 30))
+	var mult: float = float(market_prices.get(item_id, 1.0))
 	return maxi(10, int(round(float(base) * 0.85 * mult)))
 
 func get_market_trend_label(item_id: String) -> String:
-	var mult := float(market_prices.get(item_id, 1.0))
+	var mult: float = float(market_prices.get(item_id, 1.0))
 	if mult >= 1.20:
 		return "紧俏高价"
 	elif mult <= 0.88:
@@ -2623,25 +2684,25 @@ func assign_recruited_disciple(recruit_res: Dictionary, dest_unit_id: String) ->
 	if recruit_res.is_empty() or not bool(recruit_res.get("ok", false)):
 		return "无效的招收结果"
 	var tier: Dictionary = recruit_res.get("tier", RECRUIT_TALENT_TIERS[0])
-	var can_in := bool(recruit_res.get("can_inner", false))
+	var can_in: bool = bool(recruit_res.get("can_inner", false))
 	if dest_unit_id != "outer_disciple" and not can_in:
 		return "蓝品凡骨尚不足以直入内门，请先拜入外门修行"
 	if not UNIT_DEFS.has(dest_unit_id):
 		return "未知宗门编制"
-	var tr_n := str(recruit_res.get("trait", {}).get("name", ""))
-	var pkey := str(recruit_res.get("portrait", "portrait_male"))
-	var dname := str(recruit_res.get("name", "新晋弟子"))
+	var tr_n: String = str(recruit_res.get("trait", {}).get("name", ""))
+	var pkey: String = str(recruit_res.get("portrait", "portrait_male"))
+	var dname: String = str(recruit_res.get("name", "新晋弟子"))
 	sect_roster.append(_make_roster_disciple(dest_unit_id, dname, str(tier.id), pkey, tr_n))
 	sync_squads_from_roster()
 	pending_recruit_res = {}
 	quests["recruit_10"] = true
-	var b_qi := int(tier.get("bonus_qi", 0))
-	var b_rep := int(tier.get("bonus_rep", 0))
-	var b_pts := int(tier.get("bonus_pts", 0))
+	var b_qi: int = int(tier.get("bonus_qi", 0))
+	var b_rep: int = int(tier.get("bonus_rep", 0))
+	var b_pts: int = int(tier.get("bonus_pts", 0))
 	cultivation_qi += b_qi
 	reputation += b_rep
 	skill_points += b_pts
-	var uname := str(UNIT_DEFS[dest_unit_id].name)
+	var uname: String = str(UNIT_DEFS[dest_unit_id].name)
 	var bonus_parts: Array[String] = []
 	if b_qi > 0:
 		bonus_parts.append("修为 +%d" % b_qi)
@@ -2662,10 +2723,10 @@ func breakthrough_roster_disciple(rid: String) -> String:
 	var d: Dictionary = get_roster_disciple(rid)
 	if d.is_empty():
 		return "未找到该弟子"
-	var cur_r := int(d.get("realm_idx", 0))
+	var cur_r: int = int(d.get("realm_idx", 0))
 	if cur_r >= REALMS.size() - 1:
 		return "%s 已达化神圆满绝巅" % str(d.name)
-	var req_qi := int(REALMS[cur_r].req_qi)
+	var req_qi: int = int(REALMS[cur_r].req_qi)
 	var req_merit := 30
 	if int(d.get("qi", 0)) < req_qi:
 		return "%s 个人修为不足（需 %d/%d）" % [str(d.name), int(d.get("qi", 0)), req_qi]
@@ -2675,7 +2736,7 @@ func breakthrough_roster_disciple(rid: String) -> String:
 	d["merit"] = int(d.get("merit", 0)) - req_merit
 	d["realm_idx"] = cur_r + 1
 	d["lifespan"] = int(d.get("lifespan", 120)) + 40
-	var nr_name := str(REALMS[cur_r + 1].name)
+	var nr_name: String = str(REALMS[cur_r + 1].name)
 	chronicle.append("[弟子突破] %s 凭战功踏破桎梏，证入【%s】，寿限增至 %d 载！" % [str(d.name), nr_name, int(d["lifespan"])])
 	state_changed.emit()
 	return "%s 成功突破至【%s】，寿限 +40 年！" % [str(d.name), nr_name]
@@ -2697,7 +2758,7 @@ func promote_roster_to_inner(rid: String, target_uid: String) -> String:
 	d["unit_id"] = target_uid
 	promoted_inner_count += 1
 	sync_squads_from_roster()
-	var uname := str(UNIT_DEFS[target_uid].name)
+	var uname: String = str(UNIT_DEFS[target_uid].name)
 	chronicle.append("[宗门晋升] 外门弟子 %s 屡立战功，正式晋升为【%s】！" % [str(d.name), uname])
 	state_changed.emit()
 	return "%s 凭战功正式升为【%s】！" % [str(d.name), uname]
@@ -2708,7 +2769,7 @@ func demote_roster_to_outer(rid: String) -> String:
 		return "未找到该弟子"
 	if str(d.get("unit_id", "")) == "outer_disciple":
 		return "已是外门弟子"
-	var old_name := str(UNIT_DEFS.get(str(d.unit_id), {}).get("name", "弟子"))
+	var old_name: String = str(UNIT_DEFS.get(str(d.unit_id), {}).get("name", "弟子"))
 	_cleanup_roster_departure(d, true)
 	d["unit_id"] = "outer_disciple"
 	sync_squads_from_roster()
@@ -3067,11 +3128,11 @@ func claim_tracked_task_reward(task_id: String) -> Dictionary:
 			if str(bounty.get("id", "")) == task_id:
 				var mult: float = 1.2 if str(destiny.get("id", "")) == "qingyun" else 1.0
 				var reward: int = int(float(bounty.get("reward", 0)) * mult)
-				bounty["accepted"] = false
-				bounty["done"] = false
+				bounty["claimed"] = true
 				spirit_stones += reward
 				reputation += int(float(bounty.get("rep", 0)) * mult)
 				state_changed.emit()
+				bounties.erase(bounty)
 				return {"ok": true, "msg": "悬赏奖励已领取", "stones": reward}
 		claimed_goal_ids.append(task_id)
 		spirit_stones += 100
@@ -3108,7 +3169,7 @@ func get_trade_goods_for_location(loc_id: String) -> Array:
 		for entry in inventory:
 			if str(entry.get("item_id", "")) == good_id:
 				owned += int(entry.get("count", 0))
-		result.append({"id": good_id, "name": item.name, "desc": item.desc, "buy_price": int(round(float(item.price) * (0.68 if specialty else 1.2) * factor)), "sell_price": int(round(float(item.price) * (1.55 if scarce else 0.55 if specialty else 0.85) * factor)), "stock": int(stocks.get(good_id, 0)), "owned": owned, "is_specialty": specialty, "is_scarce": scarce})
+		result.append({"id": good_id, "name": item.name, "desc": item.desc, "buy_price": int(round(float(item.price) * (0.68 if specialty else 1.2) * factor * get_trade_price_multiplier_by_faction(loc_id, true))), "sell_price": int(round(float(item.price) * (1.55 if scarce else 0.55 if specialty else 0.85) * factor * get_trade_price_multiplier_by_faction(loc_id, false))), "stock": int(stocks.get(good_id, 0)), "owned": owned, "is_specialty": specialty, "is_scarce": scarce})
 	return result
 
 func buy_trade_good(loc_id: String, good_id: String, count: int) -> Dictionary:
@@ -3123,6 +3184,7 @@ func buy_trade_good(loc_id: String, good_id: String, count: int) -> Dictionary:
 			trade_stocks[loc_id][good_id] = int(good.stock) - count
 			add_item(good_id, count)
 			trade_count += 1
+			_complete_bounty_type("trade")
 			return {"ok": true, "msg": "购买成功"}
 	return {"ok": false, "msg": "未知商品或地点"}
 
@@ -3152,3 +3214,232 @@ func get_best_trade_routes(from_loc_id: String) -> Array:
 					routes.append({"good_id": good.id, "good_name": good.name, "buy_price": good.buy_price, "target_id": target_id, "target_name": loc.name, "sell_price": target.sell_price, "unit_profit": int(target.sell_price) - int(good.buy_price)})
 	routes.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.unit_profit) > int(b.unit_profit))
 	return routes
+
+
+func get_faction_relation(fid: String) -> int:
+	if not FACTIONS.has(fid):
+		return 0
+	var faction: Dictionary = FACTIONS[fid]
+	return clampi(int(faction_relations.get(fid, faction["init"])), -100, 100)
+
+func change_faction_relation(fid: String, delta: int, reason: String = "") -> void:
+	if not FACTIONS.has(fid):
+		return
+	faction_relations[fid] = clampi(get_faction_relation(fid) + delta, -100, 100)
+	if reason != "":
+		chronicle.append("[外交] %s：%s（%+d）" % [str(FACTIONS[fid]["name"]), reason, delta])
+	state_changed.emit()
+
+func get_faction_tier_text(fid: String) -> String:
+	var relation: int = get_faction_relation(fid)
+	if relation <= -50: return "死敌"
+	if relation <= -15: return "敌对"
+	if relation < 20: return "中立"
+	if relation < 55: return "友善"
+	return "盟友"
+
+func get_trade_price_multiplier_by_faction(loc_id: String, is_buy: bool) -> float:
+	if loc_id == "": return 1.0
+	for fid in FACTIONS:
+		var faction: Dictionary = FACTIONS[fid]
+		if str(faction["loc_id"]) != loc_id: continue
+		match get_faction_tier_text(str(fid)):
+			"盟友": return 0.85 if is_buy else 1.10
+			"友善": return 0.92 if is_buy else 1.05
+			"敌对": return 1.15 if is_buy else 0.88
+			"死敌": return 1.30 if is_buy else 0.78
+	return 1.0
+
+func get_trade_cargo_count() -> int:
+	var count: int = 0
+	for entry in inventory:
+		if str(entry.get("item_id", "")) in TRADE_GOODS:
+			count += maxi(0, int(entry.get("count", 0)))
+	return count
+
+func get_party_speed_breakdown() -> Dictionary:
+	var roster_count: int = sect_roster.size()
+	var cargo: int = get_trade_cargo_count()
+	var heart_mult: float = 1.12 if dao_heart >= 85 else 1.0
+	var streak_bonus: float = minf(float(maxi(win_streak, 0)) * 0.03, 0.15)
+	var wounded_mult: float = 0.85 if roster_count > 0 and float(get_total_wounded()) / float(roster_count) > 0.25 else 1.0
+	var speed: float = clampf((128.0 - roster_count * 1.6 - cargo * 1.2) * heart_mult * (1.0 + streak_bonus) * wounded_mult, 68.0, 190.0)
+	return {"base": 128.0, "roster_count": roster_count, "roster_penalty": roster_count * 1.6, "cargo_count": cargo, "cargo_penalty": cargo * 1.2, "dao_heart_multiplier": heart_mult, "streak_bonus": streak_bonus, "wounded_multiplier": wounded_mult, "speed": speed}
+
+func get_party_move_speed() -> float:
+	var breakdown: Dictionary = get_party_speed_breakdown()
+	return float(breakdown["speed"])
+
+func resolve_battle_captive(captive: Dictionary, action: String) -> Dictionary:
+	if captive.is_empty() or bool(captive.get("resolved", false)) or str(captive.get("id", "")) == "":
+		return {"ok": false, "msg": "俘虏无效或已处置"}
+	match action:
+		"recruit":
+			var disciple: Dictionary = _make_roster_disciple("outer_disciple", str(captive.get("name", "")), str(captive.get("quality", "blue")))
+			sect_roster.append(disciple)
+			sync_squads_from_roster()
+		"ransom":
+			spirit_stones += maxi(0, int(captive.get("ransom_stones", 0)))
+		"release":
+			dao_heart = mini(100, dao_heart + 4)
+			reputation += 5
+			change_faction_relation(str(captive.get("faction_id", "")), 6, "释放俘虏")
+		_:
+			return {"ok": false, "msg": "未知处置方式"}
+	captive["resolved"] = true
+	state_changed.emit()
+	return {"ok": true, "msg": "俘虏处置成功"}
+
+func _world_location_pos(id: String) -> Vector2:
+	var mapped: String = "shuanghua" if id == "frost_city" else id
+	for location in settlements:
+		if str(location.get("id", "")) == mapped:
+			return location.get("pos", Vector2.ZERO)
+	if id == "fuyun_gate":
+		return Vector2(240, 300)
+	return Vector2.ZERO
+
+func init_world_caravans() -> void:
+	world_caravans = [
+		{"id": "caravan_qingyun", "name": "青云商会商队", "faction_id": "qingyun_guild", "from_loc": "qingyun_market", "to_loc": "frost_city", "cargo_good": "cloud_tea", "cargo_count": 4, "escort_reward": 160},
+		{"id": "caravan_frost", "name": "霜华剑阁镖队", "faction_id": "frost_pavilion", "from_loc": "frost_city", "to_loc": "fuyun_gate", "cargo_good": "frost_silk", "cargo_count": 3, "escort_reward": 185}
+	]
+	for caravan in world_caravans:
+		caravan["pos"] = _world_location_pos(str(caravan["from_loc"]))
+		caravan["progress"] = 0.0
+		caravan["speed"] = 40.0
+		caravan["escort_active"] = false
+		caravan["cooldown_days"] = 0
+
+func _find_caravan(id: String) -> Dictionary:
+	for caravan in world_caravans:
+		if str(caravan.get("id", "")) == id:
+			return caravan
+	return {}
+
+func _return_caravan(caravan: Dictionary) -> void:
+	var origin: String = str(caravan.get("from_loc", ""))
+	caravan["from_loc"] = str(caravan.get("to_loc", ""))
+	caravan["to_loc"] = origin
+	caravan["pos"] = _world_location_pos(str(caravan["from_loc"]))
+	caravan["progress"] = 0.0
+	caravan["escort_active"] = false
+
+func start_caravan_escort(caravan_id: String) -> Dictionary:
+	var caravan: Dictionary = _find_caravan(caravan_id)
+	if caravan.is_empty() or bool(caravan.get("escort_active", false)) or int(caravan.get("cooldown_days", 0)) > 0:
+		return {"ok": false, "msg": "商队不存在或暂不可护送"}
+	caravan["escort_active"] = true
+	state_changed.emit()
+	return {"ok": true, "msg": "已接下护送"}
+
+func complete_caravan_escort(caravan_id: String) -> Dictionary:
+	var caravan: Dictionary = _find_caravan(caravan_id)
+	if caravan.is_empty() or not bool(caravan.get("escort_active", false)):
+		return {"ok": false, "msg": "没有进行中的护送", "stones": 0}
+	var reward: int = int(caravan.get("escort_reward", 0))
+	spirit_stones += reward
+	sect_prestige += 6
+	change_faction_relation(str(caravan.get("faction_id", "")), 10, "护送商队")
+	_return_caravan(caravan)
+	_complete_bounty_type("escort")
+	state_changed.emit()
+	return {"ok": true, "msg": "护送完成", "stones": reward}
+
+func raid_caravan_penalty(caravan_id: String) -> Dictionary:
+	var caravan: Dictionary = _find_caravan(caravan_id)
+	if caravan.is_empty() or int(caravan.get("cooldown_days", 0)) > 0:
+		return {"ok": false, "msg": "商队不存在或处于冷却", "stones": 0}
+	add_item(str(caravan.get("cargo_good", "")), int(caravan.get("cargo_count", 0)))
+	spirit_stones += 140
+	dao_heart = maxi(0, dao_heart - 10)
+	change_faction_relation(str(caravan.get("faction_id", "")), -35, "劫掠商队")
+	_return_caravan(caravan)
+	caravan["cooldown_days"] = 2
+	state_changed.emit()
+	return {"ok": true, "msg": "劫掠商队，获得货物与灵石", "stones": 140}
+
+func trigger_vein_raid_if_eligible(force: bool = false) -> bool:
+	if bool(vein_raid_event.get("active", false)):
+		return false
+	var veins: Array = []
+	for id in controlled_veins:
+		var vein: Dictionary = controlled_veins[id]
+		if bool(vein.get("claimed", false)):
+			veins.append(id)
+	var enemies: Array = []
+	for id in ["chiyang_sect", "blood_sect"]:
+		if get_faction_relation(id) <= -20:
+			enemies.append(id)
+	if veins.is_empty() or enemies.is_empty() or (not force and randf() >= 0.3):
+		return false
+	var vein_id: String = str(veins.pick_random())
+	var faction_id: String = str(enemies.pick_random())
+	var target: Vector2 = _world_location_pos(vein_id)
+	vein_raid_event = {"active": true, "vein_id": vein_id, "attacker_faction": faction_id, "attacker_name": str(FACTIONS[faction_id]["name"]), "pos": target + Vector2(300, -180), "target_pos": target, "power": 500, "reward_stones": 200}
+	state_changed.emit()
+	return true
+
+func resolve_vein_raid(defended: bool) -> Dictionary:
+	if not bool(vein_raid_event.get("active", false)):
+		return {"ok": false, "msg": "没有进行中的攻脉事件", "stones": 0}
+	var reward: int = 0
+	var message: String = "灵脉失守，存储产出受损"
+	if defended:
+		reward = int(vein_raid_event.get("reward_stones", 0))
+		spirit_stones += reward
+		sect_prestige += 12
+		change_faction_relation("qingyun_guild", 5, "守护灵脉")
+		message = "成功守护灵脉"
+	else:
+		var id: String = str(vein_raid_event.get("vein_id", ""))
+		var vein: Dictionary = controlled_veins.get(id, {})
+		if not vein.is_empty():
+			vein["stored_stones"] = int(int(vein.get("stored_stones", 0)) / 2)
+			vein["stored_qi"] = int(int(vein.get("stored_qi", 0)) / 2)
+	vein_raid_event = {}
+	state_changed.emit()
+	return {"ok": true, "msg": message, "stones": reward}
+
+func _rotate_daily_bounties() -> void:
+	var kept: Array[Dictionary] = []
+	for bounty in bounties:
+		if bool(bounty.get("accepted", false)) and not bool(bounty.get("claimed", false)):
+			kept.append(bounty)
+	bounties = kept
+	var target: String = ""
+	if not world_enemies.is_empty():
+		var enemy: Dictionary = world_enemies[0]
+		target = str(enemy.get("id", ""))
+	var stamp: String = "%d_%d_%d" % [year_count, month_count, day_count]
+	for kind in ["hunt", "trade", "escort"]:
+		var title: String = "清剿妖邪" if kind == "hunt" else ("采买特产" if kind == "trade" else "护送商队")
+		bounties.append({"id": "daily_%s_%s" % [stamp, kind], "type": kind, "title": title, "target_id": target if kind == "hunt" else "", "reward": 180, "rep": 4, "accepted": false, "done": false})
+
+func _complete_bounty_type(kind: String) -> void:
+	for bounty in bounties:
+		if str(bounty.get("type", "")) == kind and bool(bounty.get("accepted", false)) and not bool(bounty.get("done", false)):
+			bounty["done"] = true
+			quests["finish_bounty"] = true
+
+func _decode_position(value: Variant) -> Vector2:
+	if value is Array and value.size() >= 2:
+		return Vector2(float(value[0]), float(value[1]))
+	return Vector2.ZERO
+
+func _encode_world_caravans() -> Array:
+	var result: Array = []
+	for caravan in world_caravans:
+		var copy: Dictionary = caravan.duplicate(true)
+		var pos: Vector2 = copy.get("pos", Vector2.ZERO)
+		copy["pos"] = [pos.x, pos.y]
+		result.append(copy)
+	return result
+
+func _encode_raid_event() -> Dictionary:
+	var copy: Dictionary = vein_raid_event.duplicate(true)
+	if not copy.is_empty():
+		for key in ["pos", "target_pos"]:
+			var pos: Vector2 = copy.get(key, Vector2.ZERO)
+			copy[key] = [pos.x, pos.y]
+	return copy

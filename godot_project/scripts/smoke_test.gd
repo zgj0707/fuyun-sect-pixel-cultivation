@@ -535,6 +535,64 @@ func _init() -> void:
 	gs.attempt_breakthrough()
 	assert(gs.realm_idx == 2, "Major breakthrough requires tribulation")
 
+	# 17. v2.7-2.9 修仙骑砍完全体：势力外交、移速负重、俘虏处置、活商队、灵脉反扑、三军号令
+	gs.new_game_defaults()
+	var base_spd: float = gs.get_party_move_speed()
+	gs.add_item("cloud_tea", 10)
+	var heavy_spd: float = gs.get_party_move_speed()
+	assert(heavy_spd < base_spd, "Trade cargo weight must slow down party move speed")
+	gs.change_faction_relation("qingyun_guild", 50, "测试结盟")
+	var ally_buy_mult: float = gs.get_trade_price_multiplier_by_faction("qingyun_market", true)
+	assert(ally_buy_mult < 0.90, "Ally faction must grant trade buy discount")
+
+	var reward_v27: Dictionary = gs.gain_battle_rewards(true, {"name": "赤阳巡山队", "faction_id": "chiyang_sect", "loot_pool": ["wolf_fang"]}, {}, 3)
+	var caps: Array = reward_v27.get("captives", [])
+	assert(caps.size() >= 1, "Battle victory with kills must yield captives")
+	var roster_pre: int = gs.sect_roster.size()
+	var cap_recruit: Dictionary = gs.resolve_battle_captive(caps[0], "recruit")
+	assert(bool(cap_recruit.get("ok", false)) and gs.sect_roster.size() == roster_pre + 1, "Captive recruit must add outer disciple")
+	var st_ransom_pre: int = gs.spirit_stones
+	var cap_ransom: Dictionary = gs.resolve_battle_captive({"id": "cap_t", "name": "俘虏甲", "quality": "blue", "role": "散修", "ransom_stones": 100, "faction_id": "chiyang_sect"}, "ransom")
+	assert(bool(cap_ransom.get("ok", false)) and gs.spirit_stones == st_ransom_pre + 100, "Captive ransom must grant stones")
+	var rel_pre: int = gs.get_faction_relation("chiyang_sect")
+	var cap_release: Dictionary = gs.resolve_battle_captive({"id": "cap_r", "name": "俘虏乙", "quality": "blue", "role": "散修", "ransom_stones": 100, "faction_id": "chiyang_sect"}, "release")
+	assert(bool(cap_release.get("ok", false)) and gs.get_faction_relation("chiyang_sect") > rel_pre, "Captive release must boost faction relation")
+
+	gs.init_world_caravans()
+	assert(gs.world_caravans.size() == 2, "Must init 2 world caravans")
+	assert(bool(gs.start_caravan_escort("caravan_qingyun").get("ok", false)), "Start escort must succeed")
+	var st_esc_pre: int = gs.spirit_stones
+	var esc_done: Dictionary = gs.complete_caravan_escort("caravan_qingyun")
+	assert(bool(esc_done.get("ok", false)) and gs.spirit_stones > st_esc_pre, "Complete escort must pay reward")
+	var qg_pre: int = gs.get_faction_relation("qingyun_guild")
+	var raid_res: Dictionary = gs.raid_caravan_penalty("caravan_frost")
+	assert(bool(raid_res.get("ok", false)) and gs.get_faction_relation("frost_pavilion") < 5, "Raid caravan must drop faction relation")
+	assert(qg_pre == gs.get_faction_relation("qingyun_guild"), "Raiding frost caravan should not drop qingyun relation")
+
+	gs.controlled_veins["luoxia_vein"] = {"claimed": true, "stored_stones": 80, "stored_qi": 40}
+	assert(gs.trigger_vein_raid_if_eligible(true), "Force vein raid must trigger when controlled vein exists")
+	assert(bool(gs.vein_raid_event.get("active", false)), "vein_raid_event must be active")
+	var st_def_pre: int = gs.spirit_stones
+	assert(bool(gs.resolve_vein_raid(true).get("ok", false)) and gs.spirit_stones > st_def_pre, "Defending vein raid must reward stones")
+
+	gs.day_minutes = 1439
+	gs.advance_time(2.0)
+	var b_types: Array = []
+	for b in gs.bounties:
+		b_types.append(str(b.get("type", "")))
+	assert("hunt" in b_types and "trade" in b_types and "escort" in b_types, "Daily bounties must rotate all 3 types")
+
+	# 验证战斗三军号令切换
+	main_scene.show_battle({"id": "e1", "name": "黑风岭妖狼群", "power": 250, "units": [{"id": "wolf", "count": 2}], "loot_pool": ["wolf_fang"]})
+	await process_frame
+	var bscreen: Node = main_scene._current_view
+	bscreen.call("_set_phase", "combat")
+	bscreen.call("_set_battle_order", "hold")
+	assert(str(bscreen.get("_battle_order")) == "hold", "Battle order must switch to hold")
+	bscreen.call("_set_battle_order", "focus_boss")
+	assert(str(bscreen.get("_battle_order")) == "focus_boss", "Battle order must switch to focus_boss")
+	main_scene.show_world_map()
+
 	for _tmp in ["user://_smoke_save_1.json", "user://_smoke_save_2.json", "user://_smoke_settings.json"]:
 		if FileAccess.file_exists(_tmp):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(_tmp))
